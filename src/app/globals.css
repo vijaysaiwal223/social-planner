@@ -1,0 +1,29 @@
+@import "tailwindcss";
+
+:root {
+  --background: #f6f8fa;
+  --foreground: #0a0d14;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --font-sans: var(--font-inter);
+
+  /* Social Planner palette (from Figma) */
+  --color-ink: #0a0d14; /* primary text */
+  --color-sub: #525866; /* secondary text */
+  --color-soft: #868c98; /* placeholder / muted text */
+  --color-stroke: #e2e4e9; /* borders */
+  --color-weak: #f6f8fa; /* subtle backgrounds */
+  --color-primary: #375dfb; /* blue accent */
+  --color-ai: #6e3ff3; /* purple AI accent */
+  --color-cta: #f17b2c; /* orange CTA */
+  --color-cta-line: #f49556; /* divider inside CTA */
+}
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+}

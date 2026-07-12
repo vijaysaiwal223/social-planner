@@ -1,0 +1,118 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id            String           @id @default(cuid())
+  name          String?
+  email         String?          @unique
+  emailVerified DateTime?
+  image         String?
+  // bcrypt hash; null for OAuth-only users
+  passwordHash  String?
+  accounts      Account[]
+  sessions      Session[]
+  profiles      ChannelProfile[]
+  posts         Post[]
+}
+
+// Snapshot of a connected social profile (avatar, display name, handle),
+// captured from the OAuth profile at connect/sign-in time.
+model ChannelProfile {
+  id                String   @id @default(cuid())
+  userId            String
+  provider          String
+  providerAccountId String
+  name              String?
+  handle            String?
+  image             String?
+  // Facebook only: Pages are the postable channel, each with its own token
+  // (long-lived, derived from the user token at connect time).
+  pageAccessToken   String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+enum PostStatus {
+  DRAFT
+  SCHEDULED
+  PUBLISHING
+  PUBLISHED
+  PARTIAL
+  FAILED
+}
+
+enum TargetStatus {
+  PENDING
+  PUBLISHED
+  FAILED
+}
+
+model Post {
+  id          String       @id @default(cuid())
+  userId      String
+  title       String?
+  caption     String
+  attachments String? // JSON: [{name,type,size}] — metadata only, files are not persisted yet
+  status      PostStatus   @default(DRAFT)
+  scheduledAt DateTime?
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  targets     PostTarget[]
+}
+
+model PostTarget {
+  id                String       @id @default(cuid())
+  postId            String
+  provider          String
+  providerAccountId String
+  status            TargetStatus @default(PENDING)
+  error             String?
+  publishedAt       DateTime?
+  post              Post         @relation(fields: [postId], references: [id], onDelete: Cascade)
+
+  @@unique([postId, provider, providerAccountId])
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String?
+  access_token      String?
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String?
+  session_state     String?
+  user              User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}

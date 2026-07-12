@@ -1,0 +1,19 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "social-planner-dev",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": ["-c", "NEXT_DIST_DIR=.next-preview npm run dev"],
+      "port": 3000,
+      "autoPort": true
+    },
+    {
+      "name": "social-planner-dev-2",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": ["-c", "NEXT_DIST_DIR=.next-preview-2 npm run dev"],
+      "port": 3000,
+      "autoPort": true
+    }
+  ]
+}

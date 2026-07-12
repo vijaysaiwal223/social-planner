@@ -1,0 +1,412 @@
+import type { Account } from "@prisma/client";
+import { prisma } from "@/server/db";
+import { logger } from "@/server/logger";
+
+const log = logger("publish");
+
+export type PublishResult = { ok: boolean; error?: string };
+
+/** Refresh an expired X (Twitter) OAuth2 token using its refresh token. */
+async function refreshTwitterToken(account: Account): Promise<Account | null> {
+  if (!account.refresh_token) return null;
+  try {
+    const basic = Buffer.from(
+      `${process.env.AUTH_TWITTER_ID}:${process.env.AUTH_TWITTER_SECRET}`
+    ).toString("base64");
+    const res = await fetch("https://api.x.com/2/oauth2/token", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/x-www-form-urlencoded",
+        Authorization: `Basic ${basic}`,
+      },
+      body: new URLSearchParams({
+        grant_type: "refresh_token",
+        refresh_token: account.refresh_token,
+      }),
+    });
+    if (!res.ok) return null;
+    const tokens = await res.json();
+    return prisma.account.update({
+      where: { id: account.id },
+      data: {
+        access_token: tokens.access_token,
+        refresh_token: tokens.refresh_token ?? account.refresh_token,
+        expires_at: Math.floor(Date.now() / 1000) + (tokens.expires_in ?? 7200),
+      },
+    });
+  } catch {
+    return null;
+  }
+}
+
+function isExpired(account: Account): boolean {
+  return (
+    typeof account.expires_at === "number" &&
+    account.expires_at * 1000 < Date.now() + 30_000
+  );
+}
+
+async function publishToTwitter(
+  account: Account,
+  text: string
+): Promise<PublishResult> {
+  let acc = account;
+  if (isExpired(acc)) {
+    const refreshed = await refreshTwitterToken(acc);
+    if (!refreshed)
+      return {
+        ok: false,
+        error: "X access token expired — reconnect the channel.",
+      };
+    acc = refreshed;
+  }
+  const res = await fetch("https://api.x.com/2/tweets", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${acc.access_token}`,
+    },
+    body: JSON.stringify({ text }),
+  });
+  if (res.ok) return { ok: true };
+  const body = await res.text();
+  if (res.status === 401)
+    return { ok: false, error: "X access token invalid — reconnect the channel." };
+  if (res.status === 403)
+    return {
+      ok: false,
+      error:
+        "X rejected the post — the app needs 'Read and write' permission in the X developer portal and the channel must be reconnected (tweet.write scope).",
+    };
+  return { ok: false, error: `X API error ${res.status}: ${body.slice(0, 200)}` };
+}
+
+async function publishToLinkedIn(
+  account: Account,
+  text: string
+): Promise<PublishResult> {
+  const res = await fetch("https://api.linkedin.com/v2/ugcPosts", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-Restli-Protocol-Version": "2.0.0",
+      Authorization: `Bearer ${account.access_token}`,
+    },
+    body: JSON.stringify({
+      author: `urn:li:person:${account.providerAccountId}`,
+      lifecycleState: "PUBLISHED",
+      specificContent: {
+        "com.linkedin.ugc.ShareContent": {
+          shareCommentary: { text },
+          shareMediaCategory: "NONE",
+        },
+      },
+      visibility: { "com.linkedin.ugc.MemberNetworkVisibility": "PUBLIC" },
+    }),
+  });
+  if (res.ok) return { ok: true };
+  const body = await res.text();
+  if (res.status === 401)
+    return {
+      ok: false,
+      error: "LinkedIn access token expired — reconnect the channel.",
+    };
+  if (res.status === 403)
+    return {
+      ok: false,
+      error:
+        "LinkedIn rejected the post — add the 'Share on LinkedIn' product to your LinkedIn app, then reconnect the channel (w_member_social scope).",
+    };
+  return {
+    ok: false,
+    error: `LinkedIn API error ${res.status}: ${body.slice(0, 200)}`,
+  };
+}
+
+async function publishToFacebookPage(
+  pageId: string,
+  pageAccessToken: string,
+  text: string
+): Promise<PublishResult> {
+  const res = await fetch(
+    `https://graph.facebook.com/v21.0/${pageId}/feed?access_token=${encodeURIComponent(pageAccessToken)}`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message: text }),
+    }
+  );
+  if (res.ok) return { ok: true };
+  const body = await res.text();
+  if (res.status === 401 || res.status === 403)
+    return {
+      ok: false,
+      error:
+        "Facebook Page token was rejected — reconnect the Facebook channel (the app needs pages_manage_posts). " +
+        `(API said: ${body.slice(0, 150)})`,
+    };
+  return {
+    ok: false,
+    error: `Facebook API error ${res.status}: ${body.slice(0, 200)}`,
+  };
+}
+
+type StoredAttachment = {
+  name?: string;
+  type?: string;
+  size?: number;
+  url?: string;
+};
+
+const IG_GRAPH = "https://graph.instagram.com/v21.0";
+
+/** Pull the human-readable message out of a Graph API error response. */
+async function igError(res: Response): Promise<string> {
+  const body = await res.text();
+  try {
+    const msg = JSON.parse(body)?.error?.message;
+    if (msg) return msg;
+  } catch {
+    // fall through to the raw body
+  }
+  return body.slice(0, 200);
+}
+
+/** Refresh a long-lived Instagram token (they last ~60 days). */
+async function refreshInstagramToken(account: Account): Promise<Account | null> {
+  if (!account.access_token) return null;
+  try {
+    const res = await fetch(
+      `https://graph.instagram.com/refresh_access_token?grant_type=ig_refresh_token&access_token=${encodeURIComponent(account.access_token)}`
+    );
+    if (!res.ok) return null;
+    const tokens = await res.json();
+    return prisma.account.update({
+      where: { id: account.id },
+      data: {
+        access_token: tokens.access_token,
+        expires_at:
+          Math.floor(Date.now() / 1000) +
+          (tokens.expires_in ?? 60 * 60 * 24 * 60),
+      },
+    });
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Instagram publishing is a two-step flow: create a media container from a
+ * publicly hosted image/video URL, wait for processing, then publish it.
+ */
+async function publishToInstagram(
+  account: Account,
+  text: string,
+  attachments: StoredAttachment[]
+): Promise<PublishResult> {
+  let acc = account;
+  if (isExpired(acc)) {
+    const refreshed = await refreshInstagramToken(acc);
+    if (!refreshed)
+      return {
+        ok: false,
+        error: "Instagram access token expired — reconnect the channel.",
+      };
+    acc = refreshed;
+  }
+  const media = attachments.find(
+    (a) =>
+      a.url && (a.type?.startsWith("image/") || a.type?.startsWith("video/"))
+  );
+  if (!media?.url)
+    return {
+      ok: false,
+      error:
+        "Instagram requires an image or video — attach one to this post.",
+    };
+  const isVideo = media.type?.startsWith("video/") ?? false;
+  const igUserId = acc.providerAccountId;
+  const token = acc.access_token ?? "";
+
+  // 1. Create the media container.
+  const params = new URLSearchParams({ caption: text, access_token: token });
+  if (isVideo) {
+    params.set("media_type", "REELS");
+    params.set("video_url", media.url);
+  } else {
+    params.set("image_url", media.url);
+  }
+  const containerRes = await fetch(`${IG_GRAPH}/${igUserId}/media`, {
+    method: "POST",
+    body: params,
+  });
+  if (containerRes.status === 401 || containerRes.status === 403)
+    return {
+      ok: false,
+      error: "Instagram access token was rejected — reconnect the channel.",
+    };
+  if (!containerRes.ok)
+    return {
+      ok: false,
+      error: `Instagram rejected the media: ${await igError(containerRes)}`,
+    };
+  const creationId = (await containerRes.json()).id as string;
+
+  // 2. Wait for processing (images are near-instant, videos take a while).
+  let status = "IN_PROGRESS";
+  const deadline = Date.now() + 60_000;
+  while (Date.now() < deadline) {
+    const res = await fetch(
+      `${IG_GRAPH}/${creationId}?fields=status_code&access_token=${encodeURIComponent(token)}`
+    );
+    if (!res.ok) break; // container status unavailable — try publishing anyway
+    status = (await res.json()).status_code;
+    if (status === "FINISHED" || status === "ERROR") break;
+    await new Promise((r) => setTimeout(r, 2000));
+  }
+  if (status === "ERROR")
+    return {
+      ok: false,
+      error:
+        "Instagram could not process the media — JPEG images and MP4 videos work best.",
+    };
+
+  // 3. Publish the container.
+  const publishRes = await fetch(`${IG_GRAPH}/${igUserId}/media_publish`, {
+    method: "POST",
+    body: new URLSearchParams({ creation_id: creationId, access_token: token }),
+  });
+  if (publishRes.ok) return { ok: true };
+  if (status !== "FINISHED")
+    return {
+      ok: false,
+      error:
+        "Instagram is still processing the media — try publishing again in a minute.",
+    };
+  return {
+    ok: false,
+    error: `Instagram API error ${publishRes.status}: ${await igError(publishRes)}`,
+  };
+}
+
+async function publishToTargetProvider(
+  provider: string,
+  providerAccountId: string,
+  userId: string,
+  text: string,
+  attachments: StoredAttachment[]
+): Promise<PublishResult> {
+  try {
+    if (provider === "facebook") {
+      // Facebook targets are Pages; the token lives on the channel profile.
+      const page = await prisma.channelProfile.findUnique({
+        where: {
+          provider_providerAccountId: { provider, providerAccountId },
+        },
+      });
+      if (!page || page.userId !== userId || !page.pageAccessToken)
+        return {
+          ok: false,
+          error: "Facebook Page is not connected — reconnect the channel.",
+        };
+      return await publishToFacebookPage(
+        providerAccountId,
+        page.pageAccessToken,
+        text
+      );
+    }
+
+    const account = await prisma.account.findUnique({
+      where: {
+        provider_providerAccountId: { provider, providerAccountId },
+      },
+    });
+    if (!account || account.userId !== userId)
+      return { ok: false, error: "Channel is no longer connected." };
+
+    switch (provider) {
+      case "twitter":
+        return await publishToTwitter(account, text);
+      case "linkedin":
+        return await publishToLinkedIn(account, text);
+      case "instagram":
+        return await publishToInstagram(account, text, attachments);
+      default:
+        return { ok: false, error: `Unsupported provider: ${provider}` };
+    }
+  } catch (err) {
+    return {
+      ok: false,
+      error: `Network error publishing to ${provider}: ${
+        err instanceof Error ? err.message : "unknown"
+      }`,
+    };
+  }
+}
+
+/** Publish all pending targets of a post and roll up the post status. */
+export async function publishPost(postId: string) {
+  const post = await prisma.post.findUnique({
+    where: { id: postId },
+    include: { targets: true },
+  });
+  if (!post) return null;
+
+  await prisma.post.update({
+    where: { id: post.id },
+    data: { status: "PUBLISHING" },
+  });
+
+  let attachments: StoredAttachment[] = [];
+  try {
+    attachments = JSON.parse(post.attachments ?? "[]");
+  } catch {
+    // Malformed attachment JSON — publish caption-only where possible.
+  }
+
+  const results: { provider: string; ok: boolean; error?: string }[] = [];
+  for (const target of post.targets) {
+    if (target.status === "PUBLISHED") {
+      results.push({ provider: target.provider, ok: true });
+      continue;
+    }
+    log.info(
+      `publishing post=${post.id} target=${target.provider}:${target.providerAccountId}`
+    );
+    const result = await publishToTargetProvider(
+      target.provider,
+      target.providerAccountId,
+      post.userId,
+      post.caption,
+      attachments
+    );
+    if (result.ok) log.info(`published post=${post.id} target=${target.provider} OK`);
+    else
+      log.error(
+        `publish FAILED post=${post.id} target=${target.provider}: ${result.error}`
+      );
+
+    await prisma.postTarget.update({
+      where: { id: target.id },
+      data: {
+        status: result.ok ? "PUBLISHED" : "FAILED",
+        error: result.ok ? null : result.error,
+        publishedAt: result.ok ? new Date() : null,
+      },
+    });
+    results.push({ provider: target.provider, ...result });
+  }
+
+  const okCount = results.filter((r) => r.ok).length;
+  const status =
+    okCount === results.length && results.length > 0
+      ? "PUBLISHED"
+      : okCount > 0
+        ? "PARTIAL"
+        : "FAILED";
+  await prisma.post.update({ where: { id: post.id }, data: { status } });
+  log.info(
+    `post=${post.id} final status=${status} (${okCount}/${results.length} targets ok)`
+  );
+  return { status, results };
+}
