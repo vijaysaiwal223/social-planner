@@ -5,6 +5,10 @@ import { logger } from "@/server/logger";
 
 const log = logger("cron");
 
+// Instagram video publishing polls for up to 60s per post; don't let the
+// platform's default (shorter) function timeout cut the run short.
+export const maxDuration = 60;
+
 /**
  * Publishes every scheduled post whose time has come.
  * Call on a schedule (e.g. Vercel Cron every minute):

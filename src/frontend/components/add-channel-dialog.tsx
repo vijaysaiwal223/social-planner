@@ -4,6 +4,7 @@
 
 import { useEffect } from "react";
 import { signIn } from "next-auth/react";
+import { CheckCircleSolid, ShieldCheck } from "@medusajs/icons";
 
 const PLATFORMS = [
   {
@@ -36,10 +37,13 @@ export default function AddChannelDialog({
   open,
   onClose,
   connected = [],
+  redirectBase = "/",
 }: {
   open: boolean;
   onClose: () => void;
   connected?: string[];
+  /** Page to land on (with ?connected=<provider>) after the OAuth flow. */
+  redirectBase?: string;
 }) {
   useEffect(() => {
     if (!open) return;
@@ -68,7 +72,7 @@ export default function AddChannelDialog({
         {/* Header */}
         <div className="flex flex-col gap-3 px-4 pb-3 pt-4">
           <div className="flex items-center gap-2">
-            <img src="/icons/shield-key.svg" alt="" className="size-6" />
+            <ShieldCheck className="size-6 text-[#38c793]" />
             <h2 id="add-channel-title" className="text-base font-medium text-ink">
               Authorized channels
             </h2>
@@ -85,7 +89,9 @@ export default function AddChannelDialog({
             <button
               key={p.id}
               type="button"
-              onClick={() => signIn(p.id, { redirectTo: `/?connected=${p.id}` })}
+              onClick={() =>
+                signIn(p.id, { redirectTo: `${redirectBase}?connected=${p.id}` })
+              }
               className="flex items-center gap-3 rounded-lg border border-stroke bg-white p-2 text-left hover:border-primary hover:bg-weak"
             >
               <img src={p.icon} alt="" className="size-5 shrink-0" />
@@ -96,10 +102,9 @@ export default function AddChannelDialog({
                 <span className="text-xs leading-4 text-sub">{p.subtitle}</span>
               </span>
               {connected.includes(p.id) && (
-                <img
-                  src="/icons/check-green.svg"
-                  alt="Connected"
-                  className="ml-auto size-4 shrink-0"
+                <CheckCircleSolid
+                  aria-label="Connected"
+                  className="ml-auto size-4 shrink-0 text-[#38c793]"
                 />
               )}
             </button>

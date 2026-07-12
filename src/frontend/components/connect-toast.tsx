@@ -4,6 +4,7 @@
 
 import { useEffect } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import { CheckCircleSolid, XMark } from "@medusajs/icons";
 import { PROVIDER_ICONS, PROVIDER_LABELS } from "@/shared/limits";
 
 /**
@@ -36,14 +37,14 @@ export default function ConnectToast() {
       <span className="text-sm font-medium text-[#176448]">
         {label} connected successfully
       </span>
-      <img src="/icons/check-green.svg" alt="" className="size-4" />
+      <CheckCircleSolid className="size-4 text-[#38c793]" />
       <button
         type="button"
         onClick={() => router.replace("/", { scroll: false })}
         aria-label="Dismiss"
         className="ml-1 flex size-6 items-center justify-center rounded-md hover:bg-[#d9f2e7]"
       >
-        <img src="/icons/x-mark.svg" alt="" className="size-3.5" />
+        <XMark className="size-3.5 text-[#525866]" />
       </button>
     </div>
   );

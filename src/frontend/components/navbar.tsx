@@ -5,8 +5,22 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import {
+  Adjustments,
+  ArrowRightOnRectangle,
+  BellAlert,
+  Bug,
+  Calendar,
+  ChevronUpDown,
+  CreditCard,
+  InformationCircleSolid,
+  QueueList,
+  Sparkles,
+  User,
+} from "@medusajs/icons";
+import { FREE_PLAN_CREDITS } from "@/shared/limits";
 
-const CREDITS_TOTAL = 15;
+const CREDITS_TOTAL = FREE_PLAN_CREDITS;
 
 type NavUser = {
   name: string | null;
@@ -56,16 +70,16 @@ export default function Navbar({
           <NavTab
             href="/"
             active={pathname === "/"}
-            icon={<img src="/icons/nav/sparkle.svg" alt="" className="size-4" />}
+            icon={<Sparkles className="size-4" />}
             label="Composer"
           />
           <NavTab
             href="/calendar"
             active={pathname.startsWith("/calendar")}
-            icon={<img src="/icons/nav/calendar.svg" alt="" className="size-4" />}
+            icon={<Calendar className="size-4" />}
             label="Calendar"
           />
-          <NavTab icon={<img src="/icons/nav/queue.svg" alt="" className="size-4" />} label="Posts" />
+          <NavTab icon={<QueueList className="size-4" />} label="Posts" />
         </nav>
       </div>
 
@@ -76,7 +90,7 @@ export default function Navbar({
           aria-label="Notifications"
           className="flex size-8 items-center justify-center rounded-lg bg-[#f4f4f5] text-[#71717a] hover:bg-[#e9e9eb]"
         >
-          <img src="/icons/nav/bell.svg" alt="" className="size-5" />
+          <BellAlert className="size-5" />
         </button>
 
         <div ref={menuRef} className="relative">
@@ -94,7 +108,7 @@ export default function Navbar({
             <span className="hidden h-5 items-center rounded-full bg-[#18181b]/15 px-2 text-xs font-medium text-white sm:flex">
               FREE
             </span>
-            <img src="/icons/nav/chevron-up-down.svg" alt="" className="size-4 shrink-0" />
+            <ChevronUpDown className="size-4 shrink-0 text-[#71717a]" />
           </button>
 
           {menuOpen && (
@@ -123,7 +137,7 @@ export default function Navbar({
                 <div className="flex items-center justify-between px-1">
                   <span className="flex items-center gap-1 text-sm font-medium text-[#18181b]">
                     credits
-                    <img src="/icons/nav/info.svg" alt="" className="size-4" />
+                    <InformationCircleSolid className="size-4 text-[#71717a]" />
                   </span>
                   <span className="text-sm text-[#52525b]">
                     {creditsUsed} / {CREDITS_TOTAL}
@@ -143,16 +157,25 @@ export default function Navbar({
 
               {/* Menu items */}
               <div className="flex flex-col gap-0.5 p-2">
-                <MenuItem icon={<img src="/icons/nav/user.svg" alt="" className="size-5" />} label="Profile" />
                 <MenuItem
-                  icon={<img src="/icons/nav/adjustments.svg" alt="" className="size-5" />}
-                  label="Manage channel"
+                  icon={<User className="size-5" />}
+                  label="Profile"
+                  href="/profile"
+                  onNavigate={() => setMenuOpen(false)}
                 />
                 <MenuItem
-                  icon={<img src="/icons/nav/credit-card.svg" alt="" className="size-5" />}
+                  icon={<Adjustments className="size-5" />}
+                  label="Manage channels"
+                  href="/channels"
+                  onNavigate={() => setMenuOpen(false)}
+                />
+                <MenuItem
+                  icon={<CreditCard className="size-5" />}
                   label="Billing"
+                  href="/billing"
+                  onNavigate={() => setMenuOpen(false)}
                 />
-                <MenuItem icon={<img src="/icons/nav/bug.svg" alt="" className="size-5" />} label="Report a bug" />
+                <MenuItem icon={<Bug className="size-5" />} label="Report a bug" />
               </div>
 
               {/* Log out */}
@@ -162,7 +185,7 @@ export default function Navbar({
                   role="menuitem"
                   className="flex w-full items-center gap-2 border-t border-[#e4e4e7] px-4 py-3.5 text-left text-sm text-ink hover:bg-weak"
                 >
-                  <img src="/icons/nav/logout.svg" alt="" className="size-5" />
+                  <ArrowRightOnRectangle className="size-5" />
                   Log out
                 </button>
               </form>
@@ -211,13 +234,29 @@ function NavTab({
   );
 }
 
-function MenuItem({ icon, label }: { icon: React.ReactNode; label: string }) {
+function MenuItem({
+  icon,
+  label,
+  href,
+  onNavigate,
+}: {
+  icon: React.ReactNode;
+  label: string;
+  href?: string;
+  onNavigate?: () => void;
+}) {
+  const className =
+    "flex h-10 w-full items-center gap-2 rounded-lg px-2 text-left text-sm text-[#18181b] hover:bg-weak";
+  if (href) {
+    return (
+      <Link href={href} role="menuitem" className={className} onClick={onNavigate}>
+        {icon}
+        {label}
+      </Link>
+    );
+  }
   return (
-    <button
-      type="button"
-      role="menuitem"
-      className="flex h-10 w-full items-center gap-2 rounded-lg px-2 text-left text-sm text-[#18181b] hover:bg-weak"
-    >
+    <button type="button" role="menuitem" className={className}>
       {icon}
       {label}
     </button>

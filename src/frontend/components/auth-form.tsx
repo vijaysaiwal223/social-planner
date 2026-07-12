@@ -3,6 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useFormStatus } from "react-dom";
+import { Spinner as SpinnerIcon } from "@medusajs/icons";
 
 /**
  * Email/password form for the login page. Client component so the submit
@@ -105,22 +106,5 @@ function SubmitButton({
 }
 
 export function Spinner() {
-  return (
-    <svg className="size-4 animate-spin" viewBox="0 0 24 24" fill="none" aria-hidden>
-      <circle
-        cx="12"
-        cy="12"
-        r="10"
-        stroke="currentColor"
-        strokeOpacity="0.25"
-        strokeWidth="4"
-      />
-      <path
-        d="M22 12a10 10 0 0 0-10-10"
-        stroke="currentColor"
-        strokeWidth="4"
-        strokeLinecap="round"
-      />
-    </svg>
-  );
+  return <SpinnerIcon className="size-4 animate-spin" aria-hidden />;
 }

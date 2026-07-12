@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { ChevronLeft, ChevronRight } from "@medusajs/icons";
 
 type CalendarPost = {
   id: string;
@@ -87,7 +88,7 @@ export default function CalendarView({ posts }: { posts: CalendarPost[] }) {
             onClick={() => shift(-1)}
             className="flex size-8 items-center justify-center rounded-full border border-[#e4e4e7] bg-[#f4f4f5] hover:bg-[#e9e9eb]"
           >
-            <ChevronIcon dir="left" />
+            <ChevronLeft className="size-5 text-[#52525b]" />
           </button>
           <h1 className="text-xl font-semibold leading-8 text-[#18181b]">
             {title}
@@ -98,7 +99,7 @@ export default function CalendarView({ posts }: { posts: CalendarPost[] }) {
             onClick={() => shift(1)}
             className="flex size-8 items-center justify-center rounded-full border border-[#e4e4e7] bg-[#f4f4f5] hover:bg-[#e9e9eb]"
           >
-            <ChevronIcon dir="right" />
+            <ChevronRight className="size-5 text-[#52525b]" />
           </button>
         </div>
 
@@ -136,27 +137,6 @@ function ViewTab({
     >
       {label}
     </button>
-  );
-}
-
-function ChevronIcon({ dir }: { dir: "left" | "right" }) {
-  return (
-    <svg
-      width="20"
-      height="20"
-      viewBox="0 0 20 20"
-      fill="none"
-      className={dir === "right" ? "rotate-180" : undefined}
-      aria-hidden
-    >
-      <path
-        d="M12.5 4.5L7 10L12.5 15.5"
-        stroke="#52525b"
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
   );
 }
 

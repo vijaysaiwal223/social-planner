@@ -4,6 +4,18 @@
 
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { upload } from "@vercel/blob/client";
+import {
+  ChevronDown,
+  FaceSmile,
+  Link,
+  MapPin,
+  PaperClip,
+  PencilSquare,
+  Plus,
+  Sparkles,
+  Trash,
+  XMark,
+} from "@medusajs/icons";
 import AddChannelDialog from "@/frontend/components/add-channel-dialog";
 import ChannelMultiSelect, {
   channelKey,
@@ -252,7 +264,7 @@ export default function Composer({
                 onClick={() => setChannelDialogOpen(true)}
                 className="flex items-center gap-2 rounded-md text-sm font-medium text-primary hover:opacity-80"
               >
-                <img src="/icons/add-channel.svg" alt="" className="size-4" />
+                <Plus className="size-4" />
                 Add channel
               </button>
             </div>
@@ -290,7 +302,7 @@ export default function Composer({
                 type="button"
                 className="flex items-center gap-1.5 rounded p-0.5 pr-1 text-sm font-medium text-ai hover:opacity-80"
               >
-                <img src="/icons/sparkle.svg" alt="" className="size-4" />
+                <Sparkles className="size-4" />
                 Compose with AI
               </button>
             </div>
@@ -304,14 +316,14 @@ export default function Composer({
               />
               <div className="flex h-8 items-center justify-between px-2 py-1">
                 <div className="flex items-center gap-3">
-                  <button type="button" className="hover:opacity-75">
-                    <img src="/icons/emoji.svg" alt="Add emoji" className="size-4" />
+                  <button type="button" aria-label="Add emoji" className="text-[#525866] hover:opacity-75">
+                    <FaceSmile className="size-4" />
                   </button>
-                  <button type="button" className="hover:opacity-75">
-                    <img src="/icons/link.svg" alt="Add link" className="size-4" />
+                  <button type="button" aria-label="Add link" className="text-[#525866] hover:opacity-75">
+                    <Link className="size-4" />
                   </button>
-                  <button type="button" className="hover:opacity-75">
-                    <img src="/icons/location.svg" alt="Add location" className="size-4" />
+                  <button type="button" aria-label="Add location" className="text-[#525866] hover:opacity-75">
+                    <MapPin className="size-4" />
                   </button>
                 </div>
                 <span
@@ -351,7 +363,7 @@ export default function Composer({
               onClick={() => fileInputRef.current?.click()}
               className="flex w-full items-center gap-4 rounded-md border border-dashed border-stroke bg-weak p-3 text-left hover:border-primary"
             >
-              <img src="/icons/attach-clip.svg" alt="" className="size-8" />
+              <PaperClip className="size-8 text-primary" />
               <span className="flex min-w-0 flex-col gap-2">
                 <span className="text-xs font-medium leading-4 text-ink">
                   {files.length > 0
@@ -424,7 +436,7 @@ export default function Composer({
               aria-label="Load latest draft"
               title="Load latest draft"
             >
-              <img src="/icons/edit.svg" alt="" className="size-5" />
+              <PencilSquare className="size-5 text-[#525866]" />
             </button>
             <span className="w-px self-stretch bg-stroke" />
             <button
@@ -435,7 +447,7 @@ export default function Composer({
               aria-label={draftId ? "Delete draft" : "Clear post"}
               title={draftId ? "Delete draft" : "Clear post"}
             >
-              <img src="/icons/trash.svg" alt="" className="size-5" />
+              <Trash className="size-5 text-[#525866]" />
             </button>
           </div>
 
@@ -468,7 +480,7 @@ export default function Composer({
                 className="flex w-8 items-center justify-center hover:bg-[#e06f22] disabled:opacity-70"
                 aria-label="More publishing options"
               >
-                <img src="/icons/chevron-down.svg" alt="" className="size-4" />
+                <ChevronDown className="size-4 text-white" />
               </button>
             </div>
           </div>
@@ -536,7 +548,7 @@ export default function Composer({
             className="ml-auto flex size-7 items-center justify-center rounded-lg border border-stroke bg-white hover:bg-weak"
             aria-label="Close preview"
           >
-            <img src="/icons/x-mark.svg" alt="" className="size-4" />
+            <XMark className="size-4 text-[#525866]" />
           </button>
         </header>
 

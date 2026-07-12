@@ -3,6 +3,7 @@
 /* eslint-disable @next/next/no-img-element */
 
 import { useEffect, useRef } from "react";
+import { CheckMini, TrianglesMini } from "@medusajs/icons";
 import { PROVIDER_ICONS, PROVIDER_LABELS } from "@/shared/limits";
 
 export type ChannelOption = {
@@ -88,7 +89,7 @@ export default function ChannelMultiSelect({
             ))}
           </span>
         )}
-        <img src="/icons/triangles.svg" alt="" className="size-5 shrink-0" />
+        <TrianglesMini className="size-5 shrink-0 text-[#868c98]" />
       </button>
 
       {open && hasOptions && (
@@ -114,17 +115,7 @@ export default function ChannelMultiSelect({
                         : "border-stroke bg-white"
                     }`}
                   >
-                    {isSelected && (
-                      <svg width="10" height="10" viewBox="0 0 10 10" fill="none">
-                        <path
-                          d="M1.5 5.5L4 8L8.5 2.5"
-                          stroke="white"
-                          strokeWidth="1.5"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                        />
-                      </svg>
-                    )}
+                    {isSelected && <CheckMini className="size-3 text-white" />}
                   </span>
                   <ChannelAvatar option={o} size={28} />
                   <span className="flex min-w-0 flex-col">
