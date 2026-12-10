@@ -34,6 +34,25 @@ const PLATFORMS = [
   },
 ] as const;
 
+async function connectChannel(provider: string, redirectBase: string) {
+  const redirectTo = `${redirectBase}?connected=${provider}`;
+  if (provider !== "instagram") {
+    await signIn(provider, { redirectTo });
+    return;
+  }
+
+  // Auth.js inserts `scope=openid profile email` for every custom OAuth
+  // provider. Meta's Unified Login configuration replaces the scope list.
+  // Obtain Auth.js's state cookie and URL, then remove only that default scope.
+  const result = await signIn(provider, { redirect: false, redirectTo });
+  if (!result?.url) return;
+  const url = new URL(result.url);
+  if (url.hostname === "www.facebook.com" && url.searchParams.has("config_id")) {
+    url.searchParams.delete("scope");
+  }
+  window.location.assign(url.toString());
+}
+
 export default function AddChannelDialog({
   open,
   onClose,
@@ -71,9 +90,7 @@ export default function AddChannelDialog({
                 <Button
                   key={p.id}
                   color="secondary"
-                  onPress={() =>
-                    signIn(p.id, { redirectTo: `${redirectBase}?connected=${p.id}` })
-                  }
+                  onPress={() => void connectChannel(p.id, redirectBase)}
                   className="h-auto w-full justify-start gap-3 p-2 text-left font-normal"
                 >
                   <img src={p.icon} alt="" className="size-5 shrink-0" />
