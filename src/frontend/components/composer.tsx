@@ -157,10 +157,21 @@ export default function Composer({
         );
         attachments = [...savedAttachments, ...uploaded];
       } catch (err) {
+        let reason = err instanceof Error ? err.message : "unknown error";
+        if (reason.includes("retrieve the client token")) {
+          try {
+            const status = await fetch("/api/blob/upload");
+            if (!status.ok) {
+              const detail = await status.json();
+              if (typeof detail.error === "string") reason = detail.error;
+            }
+          } catch {
+            // Keep the original upload error if the status check is unavailable.
+          }
+        }
         setFeedback({
           kind: "error",
-          text: `Attachment upload failed: ${err instanceof Error ? err.message : "unknown error"
-            }`,
+          text: `Attachment upload failed: ${reason}`,
         });
         return;
       }

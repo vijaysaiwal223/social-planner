@@ -10,8 +10,13 @@ import {
 // straight to Vercel Blob (serverless request bodies cap at 4.5 MB, so the
 // files can't round-trip through the server).
 export async function POST(request: Request) {
-  const body = (await request.json()) as HandleUploadBody;
   try {
+    if (!process.env.BLOB_READ_WRITE_TOKEN?.trim())
+      return NextResponse.json(
+        { error: "Image storage is not configured. Set BLOB_READ_WRITE_TOKEN for this deployment." },
+        { status: 503 }
+      );
+    const body = (await request.json()) as HandleUploadBody;
     const jsonResponse = await handleUpload({
       body,
       request,
@@ -32,4 +37,15 @@ export async function POST(request: Request) {
       { status: 400 }
     );
   }
+}
+
+export async function GET() {
+  const session = await auth();
+  if (!session?.user) return NextResponse.json({ error: "Sign in to upload attachments." }, { status: 401 });
+  if (!process.env.BLOB_READ_WRITE_TOKEN?.trim())
+    return NextResponse.json(
+      { error: "Image storage is not configured. Set BLOB_READ_WRITE_TOKEN for this deployment." },
+      { status: 503 }
+    );
+  return NextResponse.json({ ok: true });
 }
