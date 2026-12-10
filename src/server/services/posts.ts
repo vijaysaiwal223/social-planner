@@ -8,6 +8,7 @@ import {
   MAX_ATTACHMENT_BYTES,
   PROVIDER_LABELS,
 } from "@/shared/limits";
+import { isStoredImageUrl } from "@/server/storage/r2";
 
 const log = logger("posts");
 
@@ -107,16 +108,7 @@ export async function savePostForUser(
       attachment.size > MAX_ATTACHMENT_BYTES
     )
       return reject("An attachment is too large or invalid.");
-    let url: URL;
-    try {
-      url = new URL(attachment.url ?? "");
-    } catch {
-      return reject("Upload the attachment before saving this post.");
-    }
-    if (
-      url.protocol !== "https:" ||
-      !url.hostname.endsWith(".public.blob.vercel-storage.com")
-    )
+    if (!isStoredImageUrl(attachment.url ?? ""))
       return reject("Upload the attachment before saving this post.");
   }
 
