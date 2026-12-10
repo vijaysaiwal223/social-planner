@@ -3,7 +3,6 @@ import { prisma } from "@/server/db";
 import { logger } from "@/server/logger";
 import { META_GRAPH_VERSION } from "@/server/platforms";
 import { MAX_ATTACHMENT_BYTES } from "@/shared/limits";
-import { isStoredImageUrl } from "@/server/storage/r2";
 
 const log = logger("publish");
 
@@ -18,7 +17,8 @@ function imageAttachment(attachments: StoredAttachment[]) {
   if (!image) return null;
   if (image.type !== "image/jpeg" || !image.url || (image.size ?? Infinity) > MAX_ATTACHMENT_BYTES)
     throw new Error("Attachment must be a JPEG image under 5 MB.");
-  if (!isStoredImageUrl(image.url))
+  const url = new URL(image.url);
+  if (url.protocol !== "https:" || !url.hostname.endsWith(".public.blob.vercel-storage.com"))
     throw new Error("Attachment must be stored in the public image store.");
   return image.url;
 }
