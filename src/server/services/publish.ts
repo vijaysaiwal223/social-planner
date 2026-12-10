@@ -2,12 +2,37 @@ import type { Account } from "@prisma/client";
 import { prisma } from "@/server/db";
 import { logger } from "@/server/logger";
 import { META_GRAPH_VERSION } from "@/server/platforms";
+import { MAX_ATTACHMENT_BYTES } from "@/shared/limits";
 
 const log = logger("publish");
 
 export type PublishResult = { ok: boolean; error?: string };
 
 const PLATFORM_TIMEOUT_MS = 10_000;
+
+type StoredAttachment = { name?: string; type?: string; size?: number; url?: string };
+
+function imageAttachment(attachments: StoredAttachment[]) {
+  const image = attachments[0];
+  if (!image) return null;
+  if (image.type !== "image/jpeg" || !image.url || (image.size ?? Infinity) > MAX_ATTACHMENT_BYTES)
+    throw new Error("Attachment must be a JPEG image under 5 MB.");
+  const url = new URL(image.url);
+  if (url.protocol !== "https:" || !url.hostname.endsWith(".public.blob.vercel-storage.com"))
+    throw new Error("Attachment must be stored in the public image store.");
+  return image.url;
+}
+
+async function imageBytes(attachments: StoredAttachment[]) {
+  const url = imageAttachment(attachments);
+  if (!url) return null;
+  const response = await platformFetch(url);
+  if (!response.ok) throw new Error(`Could not load the image (${response.status}).`);
+  const bytes = Buffer.from(await response.arrayBuffer());
+  if (bytes.length > MAX_ATTACHMENT_BYTES || bytes[0] !== 0xff || bytes[1] !== 0xd8)
+    throw new Error("Attachment must be a JPEG image under 5 MB.");
+  return bytes;
+}
 
 function platformFetch(input: string, init?: RequestInit) {
   return fetch(input, { ...init, signal: AbortSignal.timeout(PLATFORM_TIMEOUT_MS) });
@@ -88,7 +113,8 @@ function isExpired(account: Account): boolean {
 
 async function publishToTwitter(
   account: Account,
-  text: string
+  text: string,
+  attachments: StoredAttachment[]
 ): Promise<PublishResult> {
   let acc = account;
   if (isExpired(acc)) {
@@ -100,13 +126,27 @@ async function publishToTwitter(
       };
     acc = refreshed;
   }
+  const media = await imageBytes(attachments);
+  let mediaId: string | undefined;
+  if (media) {
+    const upload = await platformFetch("https://api.x.com/2/media/upload", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${acc.access_token}` },
+      body: JSON.stringify({ media: media.toString("base64"), media_category: "tweet_image" }),
+    });
+    if (!upload.ok)
+      return { ok: false, error: `X image upload failed (${upload.status}): ${(await upload.text()).slice(0, 200)}. Reconnect X to grant media.write if needed.` };
+    const result = await upload.json();
+    mediaId = result.data?.id ?? result.media_id_string;
+    if (!mediaId) return { ok: false, error: "X image upload returned no media ID." };
+  }
   const res = await platformFetch("https://api.x.com/2/tweets", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
       Authorization: `Bearer ${acc.access_token}`,
     },
-    body: JSON.stringify({ text }),
+    body: JSON.stringify({ text, ...(mediaId ? { media: { media_ids: [mediaId] } } : {}) }),
   });
   if (res.ok) return { ok: true };
   const body = await res.text();
@@ -123,8 +163,32 @@ async function publishToTwitter(
 
 async function publishToLinkedIn(
   account: Account,
-  text: string
+  text: string,
+  attachments: StoredAttachment[]
 ): Promise<PublishResult> {
+  const bytes = await imageBytes(attachments);
+  let imageUrn: string | undefined;
+  if (bytes) {
+    const init = await platformFetch("https://api.linkedin.com/rest/images?action=initializeUpload", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Restli-Protocol-Version": "2.0.0", "Linkedin-Version": "202608", Authorization: `Bearer ${account.access_token}` },
+      body: JSON.stringify({ initializeUploadRequest: { owner: `urn:li:person:${account.providerAccountId}` } }),
+    });
+    if (!init.ok) return { ok: false, error: `LinkedIn image initialization failed (${init.status}): ${(await init.text()).slice(0, 200)}` };
+    const { value } = await init.json();
+    imageUrn = value?.image;
+    const uploadUrl = value?.uploadUrl;
+    if (!imageUrn || !uploadUrl) return { ok: false, error: "LinkedIn did not return an image upload URL." };
+    const url = new URL(uploadUrl);
+    if (url.protocol !== "https:" || !(url.hostname === "linkedin.com" || url.hostname.endsWith(".linkedin.com")))
+      return { ok: false, error: "LinkedIn returned an invalid image upload URL." };
+    const upload = await platformFetch(uploadUrl, {
+      method: "PUT",
+      headers: { "Content-Type": "image/jpeg", Authorization: `Bearer ${account.access_token}` },
+      body: new Uint8Array(bytes),
+    });
+    if (!upload.ok) return { ok: false, error: `LinkedIn image upload failed (${upload.status}): ${(await upload.text()).slice(0, 200)}` };
+  }
   const res = await platformFetch("https://api.linkedin.com/rest/posts", {
     method: "POST",
     headers: {
@@ -144,6 +208,7 @@ async function publishToLinkedIn(
       },
       lifecycleState: "PUBLISHED",
       isReshareDisabledByAuthor: false,
+      ...(imageUrn ? { content: { media: { id: imageUrn } } } : {}),
     }),
   });
   if (res.ok) return { ok: true };
@@ -168,14 +233,17 @@ async function publishToLinkedIn(
 async function publishToFacebookPage(
   pageId: string,
   pageAccessToken: string,
-  text: string
+  text: string,
+  attachments: StoredAttachment[]
 ): Promise<PublishResult> {
+  const imageUrl = imageAttachment(attachments);
   const res = await platformFetch(
-    `https://graph.facebook.com/${META_GRAPH_VERSION}/${pageId}/feed?access_token=${encodeURIComponent(pageAccessToken)}`,
+    `https://graph.facebook.com/${META_GRAPH_VERSION}/${pageId}/${imageUrl ? "photos" : "feed"}`,
     {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ message: text }),
+      body: new URLSearchParams(imageUrl
+        ? { url: imageUrl, caption: text, published: "true", access_token: pageAccessToken }
+        : { message: text, access_token: pageAccessToken }),
     }
   );
   if (res.ok) return { ok: true };
@@ -192,13 +260,6 @@ async function publishToFacebookPage(
     error: `Facebook API error ${res.status}: ${body.slice(0, 200)}`,
   };
 }
-
-type StoredAttachment = {
-  name?: string;
-  type?: string;
-  size?: number;
-  url?: string;
-};
 
 const IG_GRAPH = `https://graph.instagram.com/${META_GRAPH_VERSION}`;
 const META_IG_GRAPH = `https://graph.facebook.com/${META_GRAPH_VERSION}`;
@@ -359,7 +420,8 @@ async function publishToTargetProvider(
       return await publishToFacebookPage(
         providerAccountId,
         page.pageAccessToken,
-        text
+        text,
+        attachments
       );
     }
 
@@ -373,9 +435,9 @@ async function publishToTargetProvider(
 
     switch (provider) {
       case "twitter":
-        return await publishToTwitter(account, text);
+        return await publishToTwitter(account, text, attachments);
       case "linkedin":
-        return await publishToLinkedIn(account, text);
+        return await publishToLinkedIn(account, text, attachments);
       case "instagram":
         return await publishToInstagram(account, text, attachments);
       default:

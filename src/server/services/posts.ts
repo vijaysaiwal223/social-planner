@@ -91,14 +91,6 @@ export async function savePostForUser(
   }
   if (input.attachments.length > MAX_ATTACHMENTS)
     return reject(`Maximum ${MAX_ATTACHMENTS} attachments.`);
-  if (
-    input.mode !== "draft" &&
-    input.attachments.length > 0 &&
-    input.targets.some((t) => t.provider !== "instagram")
-  )
-    return reject(
-      "Media posts currently support Instagram only. Select only Instagram or remove the attachment."
-    );
   for (const attachment of input.attachments) {
     if (
       !attachment ||
@@ -108,7 +100,7 @@ export async function savePostForUser(
     )
       return reject("An attachment is invalid.");
     if (!ACCEPTED_ATTACHMENT_TYPES.includes(attachment.type))
-      return reject("Only JPEG images are supported in this MVP.");
+      return reject("Only JPEG images are supported.");
     if (
       !Number.isFinite(attachment.size) ||
       attachment.size <= 0 ||

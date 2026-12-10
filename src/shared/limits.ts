@@ -31,9 +31,9 @@ export function captionLimitFor(providers: string[]): number {
   return limits.length > 0 ? Math.min(...limits) : DEFAULT_CAPTION_LIMIT;
 }
 
-// The MVP publisher supports one media asset per Instagram post.
+// A single JPEG works across all supported publishing APIs.
 export const MAX_ATTACHMENTS = 1;
-export const MAX_ATTACHMENT_BYTES = 8 * 1024 * 1024; // 8 MB
+export const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024; // X image upload limit
 export const ACCEPTED_ATTACHMENT_TYPES = [
   "image/jpeg",
 ];

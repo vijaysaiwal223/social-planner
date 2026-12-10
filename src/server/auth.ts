@@ -348,7 +348,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       // must be restated here or sign-in fails with `TypeError: Invalid URL`.
       authorization: {
         url: "https://x.com/i/oauth2/authorize",
-        params: { scope: "users.read tweet.read tweet.write offline.access" },
+        params: { scope: "users.read tweet.read tweet.write media.write offline.access" },
       },
     }),
     process.env.AUTH_INSTAGRAM_CONFIG_ID ? InstagramUnified() : Instagram(),

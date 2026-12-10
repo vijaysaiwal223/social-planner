@@ -111,7 +111,7 @@ export default function Composer({
         continue;
       }
       if (f.size > MAX_ATTACHMENT_BYTES) {
-        rejected.push(`${f.name} (over 8 MB)`);
+        rejected.push(`${f.name} (over 5 MB)`);
         continue;
       }
       if (next.length + savedAttachments.length >= MAX_ATTACHMENTS) {
@@ -141,20 +141,9 @@ export default function Composer({
   const submit = (mode: "draft" | "schedule" | "publish", scheduledAt?: string) => {
     setPublishMenuOpen(false);
     setScheduleOpen(false);
-    if (
-      mode !== "draft" &&
-      attachmentPreviews.length > 0 &&
-      selectedProviders.some((provider) => provider !== "instagram")
-    ) {
-      setFeedback({
-        kind: "error",
-        text: "Media posts currently support Instagram only. Select only Instagram or remove the attachment.",
-      });
-      return;
-    }
     startTransition(async () => {
       // Upload attachments to Blob storage first — publishing needs each
-      // file at a public URL (Instagram's API fetches media from one).
+      // file at a public URL (also used directly by Meta's publishing APIs).
       let attachments: { name: string; type: string; size: number; url: string }[];
       try {
         const uploaded = await Promise.all(

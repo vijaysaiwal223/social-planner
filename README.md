@@ -1,6 +1,6 @@
 # Social Planner MVP
 
-Compose text posts for LinkedIn personal profiles, X, and Facebook Pages, or a single JPEG post for an Instagram professional account. Save drafts, publish immediately, or schedule a post. The calendar shows scheduled posts and per-channel failures; a scheduled post can be cancelled and edited before the worker claims it. Failed channels can be retried manually after checking the platform for an ambiguous timeout.
+Compose text posts for LinkedIn personal profiles, X, and Facebook Pages, with an optional JPEG image (up to 5 MB). Instagram professional accounts require one JPEG image. Save drafts, publish immediately, or schedule a post. The calendar shows scheduled posts and per-channel failures; a scheduled post can be cancelled and edited before the worker claims it. Failed channels can be retried manually after checking the platform for an ambiguous timeout.
 
 ## Local setup
 
@@ -8,7 +8,7 @@ Compose text posts for LinkedIn personal profiles, X, and Facebook Pages, or a s
 2. Copy `.env.example` to `.env.local` and set `DATABASE_URL`, `AUTH_SECRET`, and the OAuth credentials for the channels you want to connect. Add the matching callback URLs in each provider's developer portal.
 3. Apply the Prisma schema with `npx prisma migrate deploy` (or use `npx prisma migrate dev` when creating a new local database).
 4. Run `npm run dev` or `npm run dev:https` according to the callback requirements of the providers you configure.
-5. Connect a public Vercel Blob store and set `BLOB_READ_WRITE_TOKEN` locally to upload Instagram media.
+5. Connect a public Vercel Blob store and set `BLOB_READ_WRITE_TOKEN` locally to upload post images.
 
 Google is for app sign-in. A social channel must be connected from **Manage channels** under the signed-in Social Planner account before it can receive a post. If a channel is already linked to a different Social Planner account, sign into that account and disconnect it there first.
 
@@ -27,9 +27,9 @@ Each worker run claims due posts in the database before contacting providers, wh
 
 | Channel | Post format | Additional requirements |
 | --- | --- | --- |
-| LinkedIn | Text | `w_member_social` and Share on LinkedIn product |
-| X | Text | `tweet.write`, Read and write app permission, and available X API credits |
-| Facebook Pages | Text | A Page you manage and `pages_manage_posts` permission |
+| LinkedIn | Text or one JPEG image with caption | `w_member_social` and Share on LinkedIn product |
+| X | Text or one JPEG image with caption | `tweet.write` and `media.write` (reconnect existing X channels), Read and write app permission, and available X API credits |
+| Facebook Pages | Text or one JPEG image with caption | A Page you manage and `pages_manage_posts` permission |
 | Instagram | One JPEG image with caption | Professional account and public Vercel Blob store. New Meta apps use Unified Login with a configuration ID and `instagram_content_publish`; older Instagram Login apps use `instagram_business_content_publishing`. |
 
 The app has no payment flow or in-app credit cap. The Usage page reports actual post counts. Provider access, app review, API quotas, and credits are external requirements; run one real post per channel after configuring a production deployment to verify the provider account and permissions.
