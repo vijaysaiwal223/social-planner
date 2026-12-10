@@ -201,6 +201,7 @@ type StoredAttachment = {
 };
 
 const IG_GRAPH = `https://graph.instagram.com/${META_GRAPH_VERSION}`;
+const META_IG_GRAPH = `https://graph.facebook.com/${META_GRAPH_VERSION}`;
 
 /** Pull the human-readable message out of a Graph API error response. */
 async function igError(res: Response): Promise<string> {
@@ -247,6 +248,9 @@ async function publishToInstagram(
   attachments: StoredAttachment[]
 ): Promise<PublishResult> {
   let acc = account;
+  const unified = acc.scope === "instagram_unified";
+  if (isExpired(acc) && unified)
+    return { ok: false, error: "Instagram access token expired — reconnect the channel." };
   if (isExpired(acc)) {
     const refreshed = await refreshInstagramToken(acc);
     if (!refreshed)
@@ -269,6 +273,7 @@ async function publishToInstagram(
   const isVideo = media.type?.startsWith("video/") ?? false;
   const igUserId = acc.providerAccountId;
   const token = acc.access_token ?? "";
+  const graph = unified ? META_IG_GRAPH : IG_GRAPH;
 
   // 1. Create the media container.
   const params = new URLSearchParams({ caption: text, access_token: token });
@@ -278,7 +283,7 @@ async function publishToInstagram(
   } else {
     params.set("image_url", media.url);
   }
-  const containerRes = await platformFetch(`${IG_GRAPH}/${igUserId}/media`, {
+  const containerRes = await platformFetch(`${graph}/${igUserId}/media`, {
     method: "POST",
     body: params,
   });
@@ -299,7 +304,7 @@ async function publishToInstagram(
   const deadline = Date.now() + 20_000;
   while (Date.now() < deadline) {
     const res = await platformFetch(
-      `${IG_GRAPH}/${creationId}?fields=status_code&access_token=${encodeURIComponent(token)}`
+      `${graph}/${creationId}?fields=status_code&access_token=${encodeURIComponent(token)}`
     );
     if (!res.ok) break; // container status unavailable — try publishing anyway
     status = (await res.json()).status_code;
@@ -314,7 +319,7 @@ async function publishToInstagram(
     };
 
   // 3. Publish the container.
-  const publishRes = await platformFetch(`${IG_GRAPH}/${igUserId}/media_publish`, {
+  const publishRes = await platformFetch(`${graph}/${igUserId}/media_publish`, {
     method: "POST",
     body: new URLSearchParams({ creation_id: creationId, access_token: token }),
   });

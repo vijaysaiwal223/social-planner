@@ -28,6 +28,64 @@ type InstagramProfile = {
   profile_picture_url?: string;
 };
 
+const INSTAGRAM_UNIFIED_SCOPE = "instagram_unified";
+
+/** New Meta apps use Facebook Login for Business with an Instagram configuration. */
+function InstagramUnified(): OAuth2Config<InstagramProfile> {
+  return {
+    id: "instagram",
+    name: "Instagram",
+    type: "oauth",
+    checks: ["state"],
+    client: { token_endpoint_auth_method: "client_secret_post" },
+    authorization: {
+      url: "https://www.facebook.com/dialog/oauth",
+      params: {
+        config_id: process.env.AUTH_INSTAGRAM_CONFIG_ID,
+        response_type: "code",
+        override_default_response_type: "true",
+        prompt: "login",
+      },
+    },
+    token: `https://graph.facebook.com/${META_GRAPH_VERSION}/oauth/access_token`,
+    userinfo: {
+      url: `https://graph.facebook.com/${META_GRAPH_VERSION}/me/assigned_instagram_accounts`,
+      async request({ tokens }: { tokens: { access_token?: string | null } }) {
+        const response = await fetch(
+          `https://graph.facebook.com/${META_GRAPH_VERSION}/me/assigned_instagram_accounts?fields=id,username&access_token=${encodeURIComponent(tokens.access_token ?? "")}`
+        );
+        if (!response.ok) throw new Error("Could not fetch assigned Instagram accounts");
+        const result = (await response.json()) as {
+          data?: { id: string; username?: string }[];
+        };
+        const account = result.data?.[0];
+        if (!account) throw new Error("No Instagram account was shared with this app");
+        return { user_id: account.id, username: account.username };
+      },
+    },
+    profile(profile) {
+      return {
+        id: String(profile.user_id ?? ""),
+        name: profile.username ?? null,
+        email: null,
+        image: null,
+      };
+    },
+    // Distinguishes Business Integration System User tokens from legacy
+    // Instagram user tokens when publishing or reconnecting.
+    account(tokens) {
+      return {
+        access_token: tokens.access_token,
+        token_type: tokens.token_type,
+        expires_at: tokens.expires_at,
+        scope: INSTAGRAM_UNIFIED_SCOPE,
+      };
+    },
+    clientId: process.env.AUTH_INSTAGRAM_ID,
+    clientSecret: process.env.AUTH_INSTAGRAM_SECRET,
+  };
+}
+
 /**
  * "Instagram API with Instagram Login" (business login). Auth.js's built-in
  * Instagram provider targets the Basic Display API, which Meta shut down in
@@ -293,7 +351,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         params: { scope: "users.read tweet.read tweet.write offline.access" },
       },
     }),
-    Instagram(),
+    process.env.AUTH_INSTAGRAM_CONFIG_ID ? InstagramUnified() : Instagram(),
   ],
   pages: {
     signIn: "/login",
@@ -348,7 +406,10 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
               access_token: account.access_token,
               refresh_token: account.refresh_token ?? undefined,
               expires_at: account.expires_at ?? undefined,
-              scope: account.scope ?? undefined,
+              scope:
+                account.provider === "instagram" && process.env.AUTH_INSTAGRAM_CONFIG_ID
+                  ? INSTAGRAM_UNIFIED_SCOPE
+                  : account.scope ?? undefined,
               id_token: account.id_token ?? undefined,
               token_type: account.token_type ?? undefined,
             },
@@ -367,7 +428,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       }
       // Upgrade Instagram's short-lived OAuth token (runs after the generic
       // token persist above so the long-lived token wins).
-      if (account.provider === "instagram" && account.access_token)
+      if (account.provider === "instagram" && account.access_token && !process.env.AUTH_INSTAGRAM_CONFIG_ID)
         await exchangeInstagramToken(
           account.providerAccountId,
           account.access_token

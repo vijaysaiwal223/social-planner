@@ -30,7 +30,7 @@ Each worker run claims due posts in the database before contacting providers, wh
 | LinkedIn | Text | `w_member_social` and Share on LinkedIn product |
 | X | Text | `tweet.write`, Read and write app permission, and available X API credits |
 | Facebook Pages | Text | A Page you manage and `pages_manage_posts` permission |
-| Instagram | One JPEG image with caption | Professional account, `instagram_business_content_publishing`, public Vercel Blob store; new Meta apps using Unified Login need an OAuth integration update |
+| Instagram | One JPEG image with caption | Professional account and public Vercel Blob store. New Meta apps use Unified Login with a configuration ID and `instagram_content_publish`; older Instagram Login apps use `instagram_business_content_publishing`. |
 
 The app has no payment flow or in-app credit cap. The Usage page reports actual post counts. Provider access, app review, API quotas, and credits are external requirements; run one real post per channel after configuring a production deployment to verify the provider account and permissions.
 
