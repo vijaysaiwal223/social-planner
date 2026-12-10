@@ -2,9 +2,10 @@
 
 /* eslint-disable @next/next/no-img-element */
 
-import { useEffect } from "react";
 import { signIn } from "next-auth/react";
-import { CheckCircleSolid, ShieldCheck } from "@medusajs/icons";
+import { CheckCircle, ShieldTick } from "@untitledui/icons";
+import { Dialog, Modal, ModalOverlay } from "@/frontend/components/application/modals/modal";
+import { Button } from "@/frontend/components/base/buttons/button";
 
 const PLATFORMS = [
   {
@@ -45,83 +46,63 @@ export default function AddChannelDialog({
   /** Page to land on (with ?connected=<provider>) after the OAuth flow. */
   redirectBase?: string;
 }) {
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [open, onClose]);
-
-  if (!open) return null;
-
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-6"
-      onClick={onClose}
-      role="presentation"
+    <ModalOverlay
+      isOpen={open}
+      onOpenChange={(next) => !next && onClose()}
+      isDismissable
     >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="add-channel-title"
-        className="w-full max-w-[560px] overflow-hidden rounded-xl bg-white shadow-[0_16px_40px_rgba(10,13,20,0.16)]"
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* Header */}
-        <div className="flex flex-col gap-3 px-4 pb-3 pt-4">
-          <div className="flex items-center gap-2">
-            <ShieldCheck className="size-6 text-[#38c793]" />
-            <h2 id="add-channel-title" className="text-base font-medium text-ink">
+      <Modal className="max-w-[560px]">
+        <Dialog>
+          <div className="flex items-center gap-2 border-b border-secondary px-4 py-3">
+            <ShieldTick className="size-5 text-fg-success-primary" />
+            <h2 className="text-base font-medium text-primary">
               Authorized channels
             </h2>
           </div>
-          <p className="text-sm text-sub">
-            Select platforms you wish to connect to this Sketchnote group. Add
-            accounts you wish to classify into this group.
-          </p>
-        </div>
 
-        {/* Platform grid */}
-        <div className="grid grid-cols-1 gap-3 px-4 pb-4 pt-3 sm:grid-cols-2">
-          {PLATFORMS.map((p) => (
-            <button
-              key={p.id}
-              type="button"
-              onClick={() =>
-                signIn(p.id, { redirectTo: `${redirectBase}?connected=${p.id}` })
-              }
-              className="flex items-center gap-3 rounded-lg border border-stroke bg-white p-2 text-left hover:border-primary hover:bg-weak"
-            >
-              <img src={p.icon} alt="" className="size-5 shrink-0" />
-              <span className="flex flex-col gap-0.5">
-                <span className="text-sm font-medium leading-5 text-ink">
-                  {p.name}
-                </span>
-                <span className="text-xs leading-4 text-sub">{p.subtitle}</span>
-              </span>
-              {connected.includes(p.id) && (
-                <CheckCircleSolid
-                  aria-label="Connected"
-                  className="ml-auto size-4 shrink-0 text-[#38c793]"
-                />
-              )}
-            </button>
-          ))}
-        </div>
+          <div className="max-h-[60vh] overflow-y-auto px-4 py-3">
+            <p className="text-sm text-tertiary">
+              Select platforms you wish to connect to this Sketchnote group. Add
+              accounts you wish to classify into this group.
+            </p>
+            <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+              {PLATFORMS.map((p) => (
+                <Button
+                  key={p.id}
+                  color="secondary"
+                  onPress={() =>
+                    signIn(p.id, { redirectTo: `${redirectBase}?connected=${p.id}` })
+                  }
+                  className="h-auto w-full justify-start gap-3 p-2 text-left font-normal"
+                >
+                  <img src={p.icon} alt="" className="size-5 shrink-0" />
+                  <span className="flex flex-col gap-0.5">
+                    <span className="text-sm font-medium leading-5 text-primary">
+                      {p.name}
+                    </span>
+                    <span className="text-xs leading-4 text-tertiary">
+                      {p.subtitle}
+                    </span>
+                  </span>
+                  {connected.includes(p.id) && (
+                    <CheckCircle
+                      aria-label="Connected"
+                      className="ml-auto size-4 shrink-0 text-fg-success-primary"
+                    />
+                  )}
+                </Button>
+              ))}
+            </div>
+          </div>
 
-        {/* Actions */}
-        <div className="flex h-12 items-center justify-end border-t border-stroke bg-weak px-4 py-2">
-          <button
-            type="button"
-            onClick={onClose}
-            className="h-8 rounded-lg bg-white px-3 text-sm font-medium text-[#303030] shadow-[0_1px_2px_rgba(10,13,20,0.06),0_0_0_1px_#e2e4e9] hover:bg-weak"
-          >
-            Discard
-          </button>
-        </div>
-      </div>
-    </div>
+          <div className="flex justify-end border-t border-secondary px-4 py-3">
+            <Button color="secondary" onPress={onClose}>
+              Discard
+            </Button>
+          </div>
+        </Dialog>
+      </Modal>
+    </ModalOverlay>
   );
 }

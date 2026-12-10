@@ -2,8 +2,9 @@
 
 /* eslint-disable @next/next/no-img-element */
 
-import { useEffect, useRef } from "react";
-import { CheckMini, TrianglesMini } from "@medusajs/icons";
+import { useEffect, useRef, useState } from "react";
+import { ChevronSelectorVertical } from "@untitledui/icons";
+import { CheckboxBase } from "@/frontend/components/base/checkbox/checkbox";
 import { PROVIDER_ICONS, PROVIDER_LABELS } from "@/shared/limits";
 
 export type ChannelOption = {
@@ -30,24 +31,6 @@ export default function ChannelMultiSelect({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
-  const rootRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const onDocClick = (e: MouseEvent) => {
-      if (!rootRef.current?.contains(e.target as Node)) onOpenChange(false);
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onOpenChange(false);
-    };
-    document.addEventListener("mousedown", onDocClick);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("mousedown", onDocClick);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [open, onOpenChange]);
-
   const toggle = (key: string) =>
     onChange(
       selected.includes(key)
@@ -58,18 +41,37 @@ export default function ChannelMultiSelect({
   const selectedOptions = options.filter((o) => selected.includes(channelKey(o)));
   const hasOptions = options.length > 0;
 
+  // Close on outside click / Escape. The panel is positioned relative to the
+  // wrapper, so it does not need the popover library's trigger measurement.
+  const wrapperRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (!wrapperRef.current?.contains(e.target as Node)) onOpenChange(false);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onOpenChange(false);
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [open, onOpenChange]);
+
   return (
-    <div ref={rootRef} className="relative">
+    <div ref={wrapperRef} className="relative w-full">
       <button
         type="button"
         disabled={!hasOptions}
-        onClick={() => onOpenChange(!open)}
         aria-haspopup="listbox"
         aria-expanded={open}
-        className="flex min-h-8 w-full items-center justify-between gap-2 rounded-md border border-stroke bg-white py-1 pl-2 pr-2 text-left text-sm outline-none focus:border-primary disabled:cursor-not-allowed disabled:bg-weak"
+        onClick={() => onOpenChange(!open)}
+        className="flex min-h-8 w-full items-center justify-between gap-2 rounded-md border border-secondary bg-primary py-1 pl-2 pr-2 text-left text-sm outline-none focus:border-brand disabled:cursor-not-allowed disabled:bg-secondary"
       >
         {selectedOptions.length === 0 ? (
-          <span className="pl-1 text-soft">
+          <span className="pl-1 text-quaternary">
             {hasOptions
               ? "Select the channel to post"
               : "No channels connected — add one above"}
@@ -79,63 +81,57 @@ export default function ChannelMultiSelect({
             {selectedOptions.map((o) => (
               <span
                 key={channelKey(o)}
-                className="flex items-center gap-1.5 rounded-full border border-stroke bg-weak py-0.5 pl-0.5 pr-2"
+                className="flex items-center gap-1.5 rounded-full border border-secondary bg-secondary py-0.5 pl-0.5 pr-2"
               >
                 <ChannelAvatar option={o} size={20} />
-                <span className="text-xs font-medium text-ink">
+                <span className="text-xs font-medium text-primary">
                   {o.name ?? PROVIDER_LABELS[o.provider] ?? o.provider}
                 </span>
               </span>
             ))}
           </span>
         )}
-        <TrianglesMini className="size-5 shrink-0 text-[#868c98]" />
+        <ChevronSelectorVertical className="size-5 shrink-0 text-quaternary" />
       </button>
 
-      {open && hasOptions && (
-        <ul
+      {hasOptions && open && (
+        <div
           role="listbox"
+          aria-label="Connected channels"
           aria-multiselectable="true"
-          className="absolute left-0 right-0 top-full z-30 mt-1 max-h-64 overflow-auto rounded-lg border border-stroke bg-white py-1 shadow-[0_8px_24px_rgba(10,13,20,0.12)]"
+          className="absolute left-0 right-0 top-full z-30 mt-1 max-h-64 overflow-auto rounded-lg border border-secondary bg-primary p-1 shadow-lg"
         >
           {options.map((o) => {
             const key = channelKey(o);
             const isSelected = selected.includes(key);
             return (
-              <li key={key} role="option" aria-selected={isSelected}>
-                <button
-                  type="button"
-                  onClick={() => toggle(key)}
-                  className="flex w-full items-center gap-2.5 px-3 py-2 text-left hover:bg-weak"
-                >
-                  <span
-                    className={`flex size-4 shrink-0 items-center justify-center rounded border ${
-                      isSelected
-                        ? "border-primary bg-primary"
-                        : "border-stroke bg-white"
-                    }`}
-                  >
-                    {isSelected && <CheckMini className="size-3 text-white" />}
+              <button
+                key={key}
+                type="button"
+                role="option"
+                aria-selected={isSelected}
+                onClick={() => toggle(key)}
+                className="flex w-full cursor-pointer items-center gap-2.5 rounded-md px-2 py-2 text-left hover:bg-secondary_hover"
+              >
+                <CheckboxBase isSelected={isSelected} className="pointer-events-none" />
+                <ChannelAvatar option={o} size={28} />
+                <span className="flex min-w-0 flex-col">
+                  <span className="truncate text-sm font-medium text-primary">
+                    {o.name ?? PROVIDER_LABELS[o.provider] ?? o.provider}
                   </span>
-                  <ChannelAvatar option={o} size={28} />
-                  <span className="flex min-w-0 flex-col">
-                    <span className="truncate text-sm font-medium text-ink">
-                      {o.name ?? PROVIDER_LABELS[o.provider] ?? o.provider}
-                    </span>
-                    <span className="truncate text-xs text-sub">
-                      {o.handle ?? PROVIDER_LABELS[o.provider] ?? o.provider}
-                    </span>
+                  <span className="truncate text-xs text-tertiary">
+                    {o.handle ?? PROVIDER_LABELS[o.provider] ?? o.provider}
                   </span>
-                  <img
-                    src={PROVIDER_ICONS[o.provider]}
-                    alt={PROVIDER_LABELS[o.provider] ?? o.provider}
-                    className="ml-auto size-4 shrink-0"
-                  />
-                </button>
-              </li>
+                </span>
+                <img
+                  src={PROVIDER_ICONS[o.provider]}
+                  alt={PROVIDER_LABELS[o.provider] ?? o.provider}
+                  className="ml-auto size-4 shrink-0"
+                />
+              </button>
             );
           })}
-        </ul>
+        </div>
       )}
     </div>
   );
@@ -148,24 +144,37 @@ export function ChannelAvatar({
   option: ChannelOption;
   size: number;
 }) {
-  if (option.image) {
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const imageSrc =
+    option.provider === "linkedin" && option.image
+      ? `/api/channel-avatar?id=${encodeURIComponent(option.providerAccountId)}`
+      : option.image;
+  if (imageSrc && failedUrl !== imageSrc) {
     return (
       <img
-        src={option.image}
+        src={imageSrc}
         alt=""
         width={size}
         height={size}
-        className="shrink-0 rounded-full border border-stroke object-cover"
+        onError={() => setFailedUrl(imageSrc)}
+        className="max-w-none shrink-0 rounded-full border border-secondary bg-secondary object-cover"
         style={{ width: size, height: size }}
       />
     );
   }
+  const initials = (option.name ?? PROVIDER_LABELS[option.provider] ?? "?")
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase() ?? "")
+    .join("");
   return (
-    <img
-      src={PROVIDER_ICONS[option.provider]}
-      alt=""
-      className="shrink-0"
-      style={{ width: size * 0.8, height: size * 0.8 }}
-    />
+    <span
+      aria-hidden="true"
+      className="flex shrink-0 items-center justify-center rounded-full border border-secondary bg-secondary text-xs font-semibold text-secondary"
+      style={{ width: size, height: size }}
+    >
+      {initials}
+    </span>
   );
 }

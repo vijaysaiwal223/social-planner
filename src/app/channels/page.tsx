@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { auth, signOut } from "@/server/auth";
 import { prisma } from "@/server/db";
+import { Alert } from "@/frontend/components/base/alert/alert";
 import {
   disconnectChannelForUser,
   listChannelsForUser,
@@ -16,9 +17,14 @@ export const metadata: Metadata = {
   title: "Manage channels — Social Planner",
 };
 
-export default async function ChannelsPage() {
+export default async function ChannelsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ error?: string }>;
+}) {
   const session = await auth();
   if (!session?.user) redirect("/login");
+  const { error } = await searchParams;
   const userId = session.user.id;
   const { name, email, image } = session.user;
 
@@ -45,7 +51,7 @@ export default async function ChannelsPage() {
   }
 
   return (
-    <div className="flex min-h-screen flex-col bg-[#fafafa]">
+    <div className="flex min-h-dvh flex-col  bg-black">
       <Navbar
         user={{ name: name ?? null, email: email ?? null, image: image ?? null }}
         creditsUsed={creditsUsed}
@@ -54,9 +60,16 @@ export default async function ChannelsPage() {
           await signOut({ redirectTo: "/login" });
         }}
       />
-      <main className="flex flex-1 justify-center p-6">
+      <main className="m-2 flex flex-1 justify-center rounded-xl bg-white p-6">
         <div className="flex w-full max-w-[720px] flex-col gap-4">
-          <h1 className="text-lg font-medium text-ink">Manage channels</h1>
+          <h1 className="text-lg font-medium text-primary">Manage channels</h1>
+          {error === "OAuthAccountNotLinked" && (
+            <Alert variant="error">
+              This social account is connected to another Social Planner login.
+              Sign out, sign in to that login, and disconnect the channel here.
+              Then sign back in to this login and connect it again.
+            </Alert>
+          )}
           <ChannelManager
             channels={channels.map((c) => ({
               provider: c.provider,

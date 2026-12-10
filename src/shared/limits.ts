@@ -31,14 +31,9 @@ export function captionLimitFor(providers: string[]): number {
   return limits.length > 0 ? Math.min(...limits) : DEFAULT_CAPTION_LIMIT;
 }
 
-/** Free-plan publish credits (published posts). */
-export const FREE_PLAN_CREDITS = 15;
-
-export const MAX_ATTACHMENTS = 10;
-export const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024; // 20 MB
+// The MVP publisher supports one media asset per Instagram post.
+export const MAX_ATTACHMENTS = 1;
+export const MAX_ATTACHMENT_BYTES = 8 * 1024 * 1024; // 8 MB
 export const ACCEPTED_ATTACHMENT_TYPES = [
   "image/jpeg",
-  "image/png",
-  "video/mp4",
-  "video/quicktime",
 ];

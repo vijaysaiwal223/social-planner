@@ -1,67 +1,46 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Social Planner MVP
 
-## Getting Started
+Compose text posts for LinkedIn personal profiles, X, and Facebook Pages, or a single JPEG post for an Instagram professional account. Save drafts, publish immediately, or schedule a post. The calendar shows scheduled posts and per-channel failures; a scheduled post can be cancelled and edited before the worker claims it. Failed channels can be retried manually after checking the platform for an ambiguous timeout.
 
-First, run the development server:
+## Local setup
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
-```
+1. Install dependencies with `npm ci`.
+2. Copy `.env.example` to `.env.local` and set `DATABASE_URL`, `AUTH_SECRET`, and the OAuth credentials for the channels you want to connect. Add the matching callback URLs in each provider's developer portal.
+3. Apply the Prisma schema with `npx prisma migrate deploy` (or use `npx prisma migrate dev` when creating a new local database).
+4. Run `npm run dev` or `npm run dev:https` according to the callback requirements of the providers you configure.
+5. Connect a public Vercel Blob store and set `BLOB_READ_WRITE_TOKEN` locally to upload Instagram media.
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Google is for app sign-in. A social channel must be connected from **Manage channels** under the signed-in Social Planner account before it can receive a post. If a channel is already linked to a different Social Planner account, sign into that account and disconnect it there first.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Vercel Hobby scheduling
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+The worker is `GET /api/cron/publish`, protected by `Authorization: Bearer <CRON_SECRET>`. Vercel Hobby's cron frequency is insufficient for this MVP, so `.github/workflows/publish-scheduled.yml` calls the worker on a five-minute GitHub Actions schedule. To enable it:
 
-## Learn More
+1. Deploy the repository to Vercel and configure the same database, auth, provider, Blob, and `CRON_SECRET` environment variables there. Set the production OAuth callback URLs in each provider portal.
+2. In the GitHub repository, create the Actions variable `APP_BASE_URL` with the deployed site's HTTPS origin, for example `https://example.vercel.app`.
+3. Create the Actions secret `CRON_SECRET` with the **same value** as Vercel's `CRON_SECRET`.
+4. Merge the workflow into the default branch. Use **Run workflow** once in GitHub Actions and check that the cron endpoint returns JSON successfully. GitHub scheduled runs can be delayed or skipped, so posting is approximate rather than guaranteed at the exact minute. Monitor the workflow and the calendar's failed/partial posts.
 
-To learn more about Next.js, take a look at the following resources:
+Each worker run claims due posts in the database before contacting providers, which prevents overlapping runs from intentionally publishing the same post twice. A run interrupted after a provider accepted a post can leave uncertain delivery; the worker marks stale attempts failed for manual inspection and does not automatically retry them. Confirm the post on the provider before rescheduling.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Supported MVP formats
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+| Channel | Post format | Additional requirements |
+| --- | --- | --- |
+| LinkedIn | Text | `w_member_social` and Share on LinkedIn product |
+| X | Text | `tweet.write`, Read and write app permission, and available X API credits |
+| Facebook Pages | Text | A Page you manage and `pages_manage_posts` permission |
+| Instagram | One JPEG image with caption | Professional account, `instagram_business_content_publishing`, public Vercel Blob store; new Meta apps using Unified Login need an OAuth integration update |
 
-## Deploy on Vercel
+The app has no payment flow or in-app credit cap. The Usage page reports actual post counts. Provider access, app review, API quotas, and credits are external requirements; run one real post per channel after configuring a production deployment to verify the provider account and permissions.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
 ## Project structure
 
-```
-src/
-  app/                  # Routes only: pages + API endpoints (thin)
-    actions.ts          #   server-action boundary (session check, delegates to services)
-    api/auth/           #   NextAuth OAuth routes
-    api/cron/publish/   #   scheduled-post publisher (Bearer CRON_SECRET)
-  frontend/
-    components/         # All UI components (composer, previews, dialogs)
-  server/               # Backend
-    auth.ts             #   NextAuth config + channel profile / FB pages sync
-    db.ts               #   Prisma client singleton
-    logger.ts           #   structured logger -> console + logs/app.log (dev)
-    services/
-      posts.ts          #   post create/draft/schedule logic + validation
-      publish.ts        #   platform publishers (X, LinkedIn, Facebook Pages)
-  shared/
-    limits.ts           # constants shared by frontend and backend
-```
+- `src/server/auth.ts`: app sign-in, social OAuth, and channel profiles.
+- `src/server/services/posts.ts`: validated draft, schedule, cancel, and publish requests.
+- `src/server/services/publish.ts`: atomic post claims and provider API calls.
+- `src/app/api/cron/publish/route.ts`: scheduled-post worker.
+- `src/app/api/blob/upload/route.ts`: authenticated public media uploads.
+- `src/frontend/components/composer.tsx`: compose, upload, save, and publish UI.
 
-## Logs
-
-Every auth event, post save, publish attempt, and platform API error is logged:
-
-- **Terminal**: printed in the `npm run dev` output as `[timestamp] LEVEL [scope] message`.
-- **File**: appended as JSON lines to `logs/app.log` (dev only, gitignored). Tail it with:
-
-```bash
-tail -f logs/app.log
-```
+Run `npm run build` and `npm run lint` before deployment. The app logs auth, save, and publish events to the server console; local development also writes `logs/app.log`.

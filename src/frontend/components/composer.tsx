@@ -6,16 +6,17 @@ import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { upload } from "@vercel/blob/client";
 import {
   ChevronDown,
-  FaceSmile,
-  Link,
-  MapPin,
-  PaperClip,
-  PencilSquare,
+  Paperclip,
+  Edit01,
   Plus,
-  Sparkles,
-  Trash,
-  XMark,
-} from "@medusajs/icons";
+  Trash01,
+  X,
+} from "@untitledui/icons";
+import { Alert } from "@/frontend/components/base/alert/alert";
+import { Button } from "@/frontend/components/base/buttons/button";
+import { Label } from "@/frontend/components/base/input/label";
+import { TextArea } from "@/frontend/components/base/textarea/textarea";
+import { cx } from "@/utils/cx";
 import AddChannelDialog from "@/frontend/components/add-channel-dialog";
 import ChannelMultiSelect, {
   channelKey,
@@ -24,7 +25,7 @@ import ChannelMultiSelect, {
 import PostPreviews, {
   type AttachmentPreview,
 } from "@/frontend/components/post-previews";
-import { deleteDraft, getLatestDraft, savePost } from "@/app/actions";
+import { deleteDraft, getLatestDraft, savePost, type DraftForComposer, type SavePostResult } from "@/app/actions";
 import {
   ACCEPTED_ATTACHMENT_TYPES,
   captionLimitFor,
@@ -35,21 +36,34 @@ import {
 
 type Feedback = { kind: "success" | "error" | "info"; text: string } | null;
 
+/** Format a Date for <input type="datetime-local">, which expects local time. */
+function toLocalInputValue(d: Date | null): string {
+  if (!d) return "";
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
 export default function Composer({
   profiles = [],
+  initialDraft = null,
 }: {
   profiles?: ChannelOption[];
+  initialDraft?: DraftForComposer | null;
 }) {
-  const [selected, setSelected] = useState<string[]>([]);
+  const [selected, setSelected] = useState<string[]>(
+    () => initialDraft?.targets.map(channelKey) ?? []
+  );
   const [selectOpen, setSelectOpen] = useState(false);
-  const [title, setTitle] = useState("");
-  const [caption, setCaption] = useState("");
+  const [caption, setCaption] = useState(initialDraft?.caption ?? "");
   const [files, setFiles] = useState<File[]>([]);
+  const [savedAttachments, setSavedAttachments] = useState(
+    initialDraft?.attachments ?? []
+  );
   const [channelDialogOpen, setChannelDialogOpen] = useState(false);
   const [scheduleOpen, setScheduleOpen] = useState(false);
-  const [scheduleAt, setScheduleAt] = useState("");
+  const [scheduleAt, setScheduleAt] = useState<Date | null>(null);
   const [publishMenuOpen, setPublishMenuOpen] = useState(false);
-  const [draftId, setDraftId] = useState<string | null>(null);
+  const [draftId, setDraftId] = useState<string | null>(initialDraft?.id ?? null);
   const [feedback, setFeedback] = useState<Feedback>(null);
   const [pending, startTransition] = useTransition();
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -65,10 +79,11 @@ export default function Composer({
 
   const limit = captionLimitFor(selectedProviders);
   const remaining = limit - caption.length;
-  const hasContent = title.trim() !== "" || caption.trim() !== "" || files.length > 0;
+  const hasContent =
+    caption.trim() !== "" || files.length > 0 || savedAttachments.length > 0;
 
   // Object URLs for attachment previews.
-  const attachmentPreviews: AttachmentPreview[] = useMemo(
+  const filePreviews: AttachmentPreview[] = useMemo(
     () =>
       files.map((f) => ({
         name: f.name,
@@ -78,9 +93,13 @@ export default function Composer({
     [files]
   );
   useEffect(() => {
-    const urls = attachmentPreviews.map((a) => a.url);
+    const urls = filePreviews.map((a) => a.url);
     return () => urls.forEach((u) => URL.revokeObjectURL(u));
-  }, [attachmentPreviews]);
+  }, [filePreviews]);
+  const attachmentPreviews = [
+    ...savedAttachments.map((a) => ({ name: a.name, type: a.type, url: a.url })),
+    ...filePreviews,
+  ];
 
   const addFiles = (list: FileList | null) => {
     if (!list) return;
@@ -92,11 +111,11 @@ export default function Composer({
         continue;
       }
       if (f.size > MAX_ATTACHMENT_BYTES) {
-        rejected.push(`${f.name} (over 20 MB)`);
+        rejected.push(`${f.name} (over 8 MB)`);
         continue;
       }
-      if (next.length >= MAX_ATTACHMENTS) {
-        rejected.push(`${f.name} (max ${MAX_ATTACHMENTS} files)`);
+      if (next.length + savedAttachments.length >= MAX_ATTACHMENTS) {
+        rejected.push(`${f.name} (one attachment per post)`);
         continue;
       }
       next.push(f);
@@ -111,10 +130,10 @@ export default function Composer({
 
   const clearForm = () => {
     setSelected([]);
-    setTitle("");
     setCaption("");
     setFiles([]);
-    setScheduleAt("");
+    setSavedAttachments([]);
+    setScheduleAt(null);
     setDraftId(null);
     if (fileInputRef.current) fileInputRef.current.value = "";
   };
@@ -122,12 +141,23 @@ export default function Composer({
   const submit = (mode: "draft" | "schedule" | "publish", scheduledAt?: string) => {
     setPublishMenuOpen(false);
     setScheduleOpen(false);
+    if (
+      mode !== "draft" &&
+      attachmentPreviews.length > 0 &&
+      selectedProviders.some((provider) => provider !== "instagram")
+    ) {
+      setFeedback({
+        kind: "error",
+        text: "Media posts currently support Instagram only. Select only Instagram or remove the attachment.",
+      });
+      return;
+    }
     startTransition(async () => {
       // Upload attachments to Blob storage first — publishing needs each
       // file at a public URL (Instagram's API fetches media from one).
       let attachments: { name: string; type: string; size: number; url: string }[];
       try {
-        attachments = await Promise.all(
+        const uploaded = await Promise.all(
           files.map(async (f) => {
             const blob = await upload(f.name, f, {
               access: "public",
@@ -136,27 +166,36 @@ export default function Composer({
             return { name: f.name, type: f.type, size: f.size, url: blob.url };
           })
         );
+        attachments = [...savedAttachments, ...uploaded];
       } catch (err) {
         setFeedback({
           kind: "error",
-          text: `Attachment upload failed: ${
-            err instanceof Error ? err.message : "unknown error"
-          }`,
+          text: `Attachment upload failed: ${err instanceof Error ? err.message : "unknown error"
+            }`,
         });
         return;
       }
-      const result = await savePost({
-        draftId,
-        title,
-        caption,
-        attachments,
-        targets: selectedChannels.map((c) => ({
-          provider: c.provider,
-          providerAccountId: c.providerAccountId,
-        })),
-        mode,
-        scheduledAt: scheduledAt ? new Date(scheduledAt).toISOString() : null,
-      });
+      let result: SavePostResult;
+      try {
+        result = await savePost({
+          draftId,
+          title: "",
+          caption,
+          attachments,
+          targets: selectedChannels.map((c) => ({
+            provider: c.provider,
+            providerAccountId: c.providerAccountId,
+          })),
+          mode,
+          scheduledAt: scheduledAt ? new Date(scheduledAt).toISOString() : null,
+        });
+      } catch {
+        setFeedback({
+          kind: "error",
+          text: "The server could not confirm this post. Check the calendar and your channels before trying again.",
+        });
+        return;
+      }
       if (!result.ok) {
         setFeedback({ kind: "error", text: result.error });
         return;
@@ -176,15 +215,17 @@ export default function Composer({
       }
       // publish
       const failures = (result.results ?? []).filter((r) => !r.ok);
+      // The server created a post record even when a provider failed. A new
+      // submit would create another record and could duplicate a timed-out post.
+      clearForm();
       if (failures.length === 0) {
-        clearForm();
         setFeedback({ kind: "success", text: "Published to all channels." });
       } else {
         setFeedback({
           kind: "error",
           text: failures
             .map((f) => `${PROVIDER_LABELS[f.provider] ?? f.provider}: ${f.error}`)
-            .join(" — "),
+            .join(" — ") + " Check the calendar before retrying failed channels.",
         });
       }
     });
@@ -198,10 +239,11 @@ export default function Composer({
         return;
       }
       setDraftId(draft.id);
-      setTitle(draft.title);
       setCaption(draft.caption);
       setSelected(draft.targets.map(channelKey));
       setFiles([]);
+      setSavedAttachments(draft.attachments);
+      if (fileInputRef.current) fileInputRef.current.value = "";
       setFeedback({ kind: "info", text: "Loaded your latest draft." });
     });
   };
@@ -219,21 +261,42 @@ export default function Composer({
     }
   };
 
-  const [minScheduleValue, setMinScheduleValue] = useState("");
+  const [minScheduleValue, setMinScheduleValue] = useState<Date | undefined>();
+  const actionsRef = useRef<HTMLDivElement>(null);
+
+  // Close the schedule/publish popovers on outside click or Escape.
+  useEffect(() => {
+    if (!scheduleOpen && !publishMenuOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (!actionsRef.current?.contains(e.target as Node)) {
+        setScheduleOpen(false);
+        setPublishMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setScheduleOpen(false);
+        setPublishMenuOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [scheduleOpen, publishMenuOpen]);
 
   const openSchedulePopover = () => {
     const d = new Date(Date.now() + 5 * 60_000);
     d.setSeconds(0, 0);
-    const pad = (n: number) => String(n).padStart(2, "0");
-    setMinScheduleValue(
-      `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
-    );
+    setMinScheduleValue(d);
     setScheduleOpen((v) => !v);
     setPublishMenuOpen(false);
   };
 
   return (
-    <div className="flex w-[1200px] max-w-full min-h-[800px] overflow-hidden rounded-xl border border-stroke bg-white">
+    <div className="flex w-[1200px] max-w-full min-h-[800px] overflow-hidden rounded-xl border border-secondary bg-primary">
       <AddChannelDialog
         open={channelDialogOpen}
         onClose={() => setChannelDialogOpen(false)}
@@ -241,13 +304,13 @@ export default function Composer({
       />
 
       {/* ===== Left: composer form ===== */}
-      <section className="flex w-1/2 flex-col border-r border-stroke bg-white">
+      <section className="flex w-1/2 flex-col border-r border-secondary bg-primary">
         {/* Header */}
-        <header className="flex h-14 shrink-0 items-center gap-3 bg-gradient-to-b from-[#dce3ff] to-white px-4 py-3">
+        <header className="flex h-14 shrink-0 items-center gap-3 bg-gradient-to-b from-bg-secondary to-bg-primary px-4 py-3">
           <img src="/icons/header-compose.svg" alt="" className="size-8" />
-          <h1 className="text-base font-medium text-ink">Create a New Post</h1>
+          <h1 className="text-base font-medium text-primary">Create a New Post</h1>
           {draftId && (
-            <span className="rounded-full border border-stroke bg-white px-2 py-0.5 text-xs text-sub">
+            <span className="rounded-full border border-secondary bg-primary px-2 py-0.5 text-xs text-tertiary">
               Editing draft
             </span>
           )}
@@ -258,15 +321,15 @@ export default function Composer({
           {/* Channels */}
           <div className="flex flex-col gap-2">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-sm font-medium text-ink">Channels</span>
-              <button
-                type="button"
-                onClick={() => setChannelDialogOpen(true)}
-                className="flex items-center gap-2 rounded-md text-sm font-medium text-primary hover:opacity-80"
+              <Label className="text-sm font-medium text-primary">Channels</Label>
+              <Button
+                color="link-color"
+                size="sm"
+                iconLeading={Plus}
+                onPress={() => setChannelDialogOpen(true)}
               >
-                <Plus className="size-4" />
                 Add channel
-              </button>
+              </Button>
             </div>
             <ChannelMultiSelect
               options={profiles}
@@ -277,68 +340,35 @@ export default function Composer({
             />
           </div>
 
-          {/* Post title */}
-          <div className="flex flex-col gap-2">
-            <label htmlFor="title" className="text-sm font-medium text-ink">
-              Post title
-            </label>
-            <input
-              id="title"
-              type="text"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder="Enter the post title"
-              className="h-[34px] w-full rounded-lg border border-stroke bg-white px-3 text-sm text-ink outline-none placeholder:text-soft focus:border-primary"
-            />
-          </div>
-
           {/* Caption */}
           <div className="flex flex-col gap-2">
             <div className="flex items-center justify-between gap-2">
-              <label htmlFor="caption" className="text-sm font-medium text-ink">
+              <Label htmlFor="caption" className="text-sm font-medium text-primary">
                 Caption
-              </label>
-              <button
-                type="button"
-                className="flex items-center gap-1.5 rounded p-0.5 pr-1 text-sm font-medium text-ai hover:opacity-80"
-              >
-                <Sparkles className="size-4" />
-                Compose with AI
-              </button>
+              </Label>
             </div>
-            <div className="flex flex-col rounded-lg border border-stroke bg-weak">
-              <textarea
+            <div className="flex flex-col rounded-lg border border-secondary bg-primary">
+              <TextArea
                 id="caption"
                 value={caption}
-                onChange={(e) => setCaption(e.target.value)}
+                onChange={setCaption}
                 placeholder="Write a caption to your post"
-                className="h-[120px] w-full resize-none rounded-lg border border-stroke bg-white p-3 text-sm text-ink outline-none placeholder:text-soft focus:border-primary"
+                textAreaClassName="h-[120px] w-full resize-none border-none bg-transparent p-3 text-sm text-primary shadow-none ring-0 placeholder:text-quaternary"
               />
               <div className="flex h-8 items-center justify-between px-2 py-1">
-                <div className="flex items-center gap-3">
-                  <button type="button" aria-label="Add emoji" className="text-[#525866] hover:opacity-75">
-                    <FaceSmile className="size-4" />
-                  </button>
-                  <button type="button" aria-label="Add link" className="text-[#525866] hover:opacity-75">
-                    <Link className="size-4" />
-                  </button>
-                  <button type="button" aria-label="Add location" className="text-[#525866] hover:opacity-75">
-                    <MapPin className="size-4" />
-                  </button>
-                </div>
+                <span className="text-xs text-quaternary">Text for LinkedIn, X and Facebook; media for Instagram</span>
                 <span
                   title={
                     selectedProviders.length > 0
                       ? `Tightest limit across ${selectedProviders
-                          .map((p) => PROVIDER_LABELS[p] ?? p)
-                          .join(", ")}`
+                        .map((p) => PROVIDER_LABELS[p] ?? p)
+                        .join(", ")}`
                       : undefined
                   }
-                  className={`rounded-full border px-2 py-1 text-xs leading-4 ${
-                    remaining < 0
-                      ? "border-[#f8c9c9] bg-[#fdf2f2] font-medium text-[#df1c41]"
-                      : "border-stroke bg-white text-sub"
-                  }`}
+                  className={`rounded-full border px-2 py-1 text-xs leading-4 ${remaining < 0
+                      ? "border-error bg-error-primary font-medium text-error-primary"
+                      : "border-secondary bg-primary text-tertiary"
+                    }`}
                 >
                   {remaining}
                 </span>
@@ -349,55 +379,50 @@ export default function Composer({
           {/* Attachments */}
           <div className="flex flex-col gap-2">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-sm font-medium text-ink">Attachments</span>
-              <button
-                type="button"
-                className="flex items-center gap-1.5 rounded p-0.5 text-xs font-medium text-sub hover:opacity-80"
-              >
-                <img src="/icons/canva.svg" alt="" className="size-4" />
-                Import from Canva
-              </button>
+              <span className="text-sm font-medium text-primary">Attachments</span>
+              <span className="text-xs text-quaternary">Instagram: one JPEG, up to 8 MB</span>
             </div>
-            <button
-              type="button"
+            <div
+              role="button"
+              tabIndex={0}
               onClick={() => fileInputRef.current?.click()}
-              className="flex w-full items-center gap-4 rounded-md border border-dashed border-stroke bg-weak p-3 text-left hover:border-primary"
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  fileInputRef.current?.click();
+                }
+              }}
+              className="flex w-full cursor-pointer items-center gap-4 rounded-md border border-dashed border-secondary bg-primary p-3 text-left hover:border-brand"
             >
-              <PaperClip className="size-8 text-primary" />
+              <Paperclip className="size-8 text-brand-secondary" />
               <span className="flex min-w-0 flex-col gap-2">
-                <span className="text-xs font-medium leading-4 text-ink">
-                  {files.length > 0
-                    ? `${files.length} file${files.length > 1 ? "s" : ""} selected`
+                <span className="text-xs font-medium leading-4 text-primary">
+                  {attachmentPreviews.length > 0
+                    ? `${attachmentPreviews.length} file${attachmentPreviews.length > 1 ? "s" : ""} selected`
                     : "Attachments"}
                 </span>
-                <span className="truncate text-xs leading-4 text-soft">
-                  {files.length > 0
-                    ? files.map((f) => f.name).join(", ")
-                    : "Click to upload images and videos (JPG, PNG, MP4, MOV)"}
+                <span className="truncate text-xs leading-4 text-quaternary">
+                  {attachmentPreviews.length > 0
+                    ? attachmentPreviews.map((f) => f.name).join(", ")
+                    : "Click to upload a JPEG image"}
                 </span>
               </span>
-              {files.length > 0 && (
-                <span
-                  role="button"
-                  tabIndex={0}
+              {attachmentPreviews.length > 0 && (
+                <button
+                  type="button"
+                  aria-label="Clear attachments"
                   onClick={(e) => {
                     e.stopPropagation();
                     setFiles([]);
+                    setSavedAttachments([]);
                     if (fileInputRef.current) fileInputRef.current.value = "";
                   }}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" || e.key === " ") {
-                      e.stopPropagation();
-                      setFiles([]);
-                      if (fileInputRef.current) fileInputRef.current.value = "";
-                    }
-                  }}
-                  className="ml-auto shrink-0 rounded-md border border-stroke bg-white px-2 py-1 text-xs text-sub hover:bg-weak"
+                  className="ml-auto flex size-6 shrink-0 items-center justify-center rounded border border-secondary bg-primary transition hover:bg-secondary_hover"
                 >
-                  Clear
-                </span>
+                  <X className="size-4 text-tertiary" />
+                </button>
               )}
-            </button>
+            </div>
             <input
               ref={fileInputRef}
               type="file"
@@ -410,150 +435,144 @@ export default function Composer({
 
           {/* Feedback */}
           {feedback && (
-            <p
-              role="status"
-              className={`rounded-md border px-3 py-2 text-xs ${
-                feedback.kind === "error"
-                  ? "border-[#f8c9c9] bg-[#fdf2f2] text-[#df1c41]"
-                  : feedback.kind === "success"
-                    ? "border-[#b8e5d2] bg-[#effaf6] text-[#176448]"
-                    : "border-stroke bg-weak text-sub"
-              }`}
-            >
+            <Alert variant={feedback.kind} className="text-xs">
               {feedback.text}
-            </p>
+            </Alert>
           )}
         </div>
 
         {/* Action panel */}
-        <footer className="relative flex h-14 shrink-0 items-center justify-between border-t border-stroke bg-weak px-3 py-3">
-          <div className="flex overflow-hidden rounded-lg bg-white shadow-[0_1px_2px_rgba(10,13,20,0.06),0_0_0_1px_#e2e4e9]">
+        <footer className="relative flex h-14 shrink-0 items-center justify-between border-t border-secondary bg-secondary px-3 py-3">
+          <div className="flex overflow-hidden rounded-lg bg-primary shadow-xs">
             <button
               type="button"
               onClick={loadDraft}
               disabled={pending}
-              className="flex size-8 items-center justify-center hover:bg-weak disabled:opacity-50"
+              className="flex size-8 items-center justify-center transition hover:bg-secondary_hover disabled:opacity-50"
               aria-label="Load latest draft"
               title="Load latest draft"
             >
-              <PencilSquare className="size-5 text-[#525866]" />
+              <Edit01 className="size-5 text-tertiary" />
             </button>
-            <span className="w-px self-stretch bg-stroke" />
+            <span className="w-px self-stretch bg-border-secondary" />
             <button
               type="button"
               onClick={onTrash}
               disabled={pending}
-              className="flex size-8 items-center justify-center hover:bg-weak disabled:opacity-50"
+              className="flex size-8 items-center justify-center transition hover:bg-secondary_hover disabled:opacity-50"
               aria-label={draftId ? "Delete draft" : "Clear post"}
               title={draftId ? "Delete draft" : "Clear post"}
             >
-              <Trash className="size-5 text-[#525866]" />
+              <Trash01 className="size-5 text-tertiary" />
             </button>
           </div>
 
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => submit("draft")}
-              disabled={pending || !hasContent}
-              className="h-8 rounded-md bg-white px-3 text-sm font-medium text-ink shadow-[0_1px_2px_rgba(10,13,20,0.06),0_0_0_1px_#e2e4e9] hover:bg-weak disabled:opacity-50"
+            <Button
+              color="secondary"
+              onPress={() => submit("draft")}
+              isDisabled={pending || !hasContent}
             >
               Save draft
-            </button>
-            <div className="flex h-8 overflow-hidden rounded-md bg-cta shadow-[0_1px_2px_rgba(10,13,20,0.1)]">
-              <button
-                type="button"
-                onClick={openSchedulePopover}
-                disabled={pending}
-                className="px-3 text-sm font-medium text-white hover:bg-[#e06f22] disabled:opacity-70"
-              >
-                {pending ? "Working…" : "Schedule"}
-              </button>
-              <span className="w-px self-stretch bg-cta-line" />
-              <button
-                type="button"
-                onClick={() => {
-                  setPublishMenuOpen((v) => !v);
-                  setScheduleOpen(false);
-                }}
-                disabled={pending}
-                className="flex w-8 items-center justify-center hover:bg-[#e06f22] disabled:opacity-70"
-                aria-label="More publishing options"
-              >
-                <ChevronDown className="size-4 text-white" />
-              </button>
-            </div>
-          </div>
-
-          {/* Schedule popover */}
-          {scheduleOpen && (
-            <div className="absolute bottom-full right-3 z-30 mb-2 w-72 rounded-lg border border-stroke bg-white p-3 shadow-[0_8px_24px_rgba(10,13,20,0.12)]">
-              <label
-                htmlFor="schedule-at"
-                className="mb-2 block text-sm font-medium text-ink"
-              >
-                Schedule for
-              </label>
-              <input
-                id="schedule-at"
-                type="datetime-local"
-                value={scheduleAt}
-                min={minScheduleValue}
-                onChange={(e) => setScheduleAt(e.target.value)}
-                className="mb-3 w-full rounded-md border border-stroke px-2 py-1.5 text-sm text-ink outline-none focus:border-primary"
-              />
-              <div className="flex justify-end gap-2">
+            </Button>
+            <div ref={actionsRef} className="relative">
+              <div className="flex h-8 overflow-hidden rounded-md bg-primary-solid shadow-xs">
                 <button
                   type="button"
-                  onClick={() => setScheduleOpen(false)}
-                  className="h-8 rounded-md bg-white px-3 text-sm font-medium text-ink shadow-[0_0_0_1px_#e2e4e9] hover:bg-weak"
+                  onClick={openSchedulePopover}
+                  disabled={pending}
+                  className="px-3 text-sm font-medium text-white hover:opacity-90 disabled:opacity-70"
                 >
-                  Cancel
+                  {pending ? "Working…" : "Schedule"}
                 </button>
+                <span className="w-px self-stretch bg-border-secondary" />
                 <button
                   type="button"
-                  disabled={!scheduleAt || pending}
-                  onClick={() => submit("schedule", scheduleAt)}
-                  className="h-8 rounded-md bg-cta px-3 text-sm font-medium text-white hover:bg-[#e06f22] disabled:opacity-50"
+                  disabled={pending}
+                  onClick={() => {
+                    setPublishMenuOpen((v) => !v);
+                    setScheduleOpen(false);
+                  }}
+                  className="flex w-8 items-center justify-center hover:opacity-90 disabled:opacity-70"
+                  aria-label="More publishing options"
+                  aria-expanded={publishMenuOpen}
                 >
-                  Confirm
+                  <ChevronDown className="size-4 text-white" />
                 </button>
               </div>
-            </div>
-          )}
 
-          {/* Publish-now menu */}
-          {publishMenuOpen && (
-            <div className="absolute bottom-full right-3 z-30 mb-2 w-44 rounded-lg border border-stroke bg-white py-1 shadow-[0_8px_24px_rgba(10,13,20,0.12)]">
-              <button
-                type="button"
-                onClick={() => submit("publish")}
-                disabled={pending}
-                className="w-full px-3 py-2 text-left text-sm font-medium text-ink hover:bg-weak disabled:opacity-50"
-              >
-                Publish now
-              </button>
+              {scheduleOpen && (
+                <div className="absolute bottom-full right-0 z-40 mb-2 w-72 rounded-lg border border-secondary bg-primary p-3 shadow-lg">
+                  <Label htmlFor="schedule-at" className="mb-2 block text-sm font-medium text-primary">
+                    Schedule for
+                  </Label>
+                  {/* Native datetime-local: the schedule needs date *and* time,
+                      which React Aria's date picker does not cover in one field. */}
+                  <input
+                    id="schedule-at"
+                    type="datetime-local"
+                    value={toLocalInputValue(scheduleAt)}
+                    min={toLocalInputValue(minScheduleValue ?? null)}
+                    onChange={(e) =>
+                      setScheduleAt(e.target.value ? new Date(e.target.value) : null)
+                    }
+                    className="mb-3 w-full rounded-md border border-secondary bg-primary px-2.5 py-1.5 text-sm text-primary outline-none focus:ring-2 focus:ring-brand"
+                  />
+                  <div className="flex justify-end gap-2">
+                    <Button
+                      color="secondary"
+                      size="sm"
+                      onPress={() => setScheduleOpen(false)}
+                    >
+                      Cancel
+                    </Button>
+                    <Button
+                      size="sm"
+                      isDisabled={!scheduleAt || pending}
+                      onPress={() => submit("schedule", scheduleAt!.toISOString())}
+                    >
+                      Confirm
+                    </Button>
+                  </div>
+                  <p className="mt-2 text-xs text-tertiary">
+                    Scheduled posts are checked about every five minutes.
+                  </p>
+                </div>
+              )}
+
+              {publishMenuOpen && (
+                <div
+                  role="menu"
+                  className="absolute bottom-full right-0 z-40 mb-2 w-44 overflow-hidden rounded-lg border border-secondary bg-primary p-1 shadow-lg"
+                >
+                  <button
+                    type="button"
+                    onClick={() => submit("publish")}
+                    disabled={pending}
+                    className={cx(
+                      "w-full rounded-md px-2 py-2 text-left text-sm text-primary hover:bg-secondary_hover",
+                      pending && "pointer-events-none opacity-50",
+                    )}
+                  >
+                    Publish now
+                  </button>
+                </div>
+              )}
             </div>
-          )}
+          </div>
         </footer>
       </section>
 
       {/* ===== Right: post preview ===== */}
-      <section className="flex w-1/2 flex-col bg-white">
-        <header className="flex h-14 shrink-0 items-center gap-3 bg-gradient-to-b from-[#ffecd4] to-white px-4 py-3">
+      <section className="flex w-1/2 flex-col bg-primary">
+        <header className="flex h-14 shrink-0 items-center gap-3 bg-gradient-to-b  from-bg-secondary to-bg-primary px-4 py-3">
           <img src="/icons/header-preview.svg" alt="" className="size-8" />
-          <h2 className="text-base font-medium text-ink">Post Preview</h2>
-          <button
-            type="button"
-            className="ml-auto flex size-7 items-center justify-center rounded-lg border border-stroke bg-white hover:bg-weak"
-            aria-label="Close preview"
-          >
-            <XMark className="size-4 text-[#525866]" />
-          </button>
+          <h2 className="text-base font-medium text-primary">Post Preview</h2>
+
         </header>
 
         <div className="flex flex-1 flex-col items-center justify-center gap-4 overflow-hidden px-4 py-3">
-          {hasContent && selectedChannels.length > 0 ? (
+          {selectedChannels.length > 0 ? (
             <PostPreviews
               channels={selectedChannels}
               caption={caption}
@@ -563,13 +582,13 @@ export default function Composer({
             <>
               <img src="/icons/preview-badge.svg" alt="" className="size-16" />
               <div className="flex flex-col items-center gap-2">
-                <p className="text-base font-medium text-ink">
+                <p className="text-base font-medium text-primary">
                   No preview available
                 </p>
-                <p className="max-w-[485px] text-center text-sm text-sub">
+                <p className="max-w-[485px] text-center text-sm text-tertiary">
                   {hasContent && selectedChannels.length === 0
                     ? "Select a channel above to see how your post will appear."
-                    : "Start composing your post to see how it will appear on different platforms."}
+                    : "Select a channel above to see its profile preview."}
                 </p>
               </div>
             </>

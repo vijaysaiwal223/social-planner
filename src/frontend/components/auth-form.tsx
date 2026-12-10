@@ -3,7 +3,8 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useFormStatus } from "react-dom";
-import { Spinner as SpinnerIcon } from "@medusajs/icons";
+import { Input } from "@/frontend/components/base/input/input";
+import { SubmitButton } from "@/frontend/components/base/buttons/submit-button";
 
 /**
  * Email/password form for the login page. Client component so the submit
@@ -27,46 +28,44 @@ export default function AuthForm({
 
   return (
     <form className="flex flex-col gap-3">
-      <input
+      <Input
         type="email"
         name="email"
-        required
         defaultValue={defaultEmail}
         placeholder="Email"
         autoComplete="email"
-        className="h-10 w-full rounded-lg border border-stroke px-3 text-sm text-ink placeholder:text-soft focus:outline-none focus:ring-2 focus:ring-[#dce3ff]"
+        aria-label="Email"
       />
-      <input
+      <Input
         type="password"
         name="password"
-        required
         minLength={minPasswordLength}
         maxLength={maxPasswordLength}
         placeholder="Password"
         autoComplete="current-password"
-        className="h-10 w-full rounded-lg border border-stroke px-3 text-sm text-ink placeholder:text-soft focus:outline-none focus:ring-2 focus:ring-[#dce3ff]"
+        aria-label="Password"
       />
-      <SubmitButton
+      <PendingSubmit
         formAction={signInAction}
         onClick={() => setSubmitted("signin")}
         pendingLabel="Signing in…"
-        className="bg-ink text-white hover:opacity-90"
+        color="primary"
         showSpinnerWhen={submitted === "signin"}
       >
         Sign in
-      </SubmitButton>
-      <SubmitButton
+      </PendingSubmit>
+      <PendingSubmit
         formAction={createAccountAction}
         onClick={() => setSubmitted("create")}
         pendingLabel="Creating account…"
-        className="bg-white text-ink shadow-[0_1px_2px_rgba(10,13,20,0.06),0_0_0_1px_#e2e4e9] hover:bg-weak"
+        color="secondary"
         showSpinnerWhen={submitted === "create"}
       >
         Create account
-      </SubmitButton>
+      </PendingSubmit>
       <Link
         href="/forgot-password"
-        className="text-center text-xs text-sub underline-offset-2 hover:underline"
+        className="text-center text-xs text-tertiary underline-offset-2 hover:underline"
       >
         Forgot password?
       </Link>
@@ -74,37 +73,33 @@ export default function AuthForm({
   );
 }
 
-function SubmitButton({
+function PendingSubmit({
   formAction,
   onClick,
   pendingLabel,
-  className,
+  color,
   showSpinnerWhen,
   children,
 }: {
   formAction: (formData: FormData) => Promise<void>;
   onClick: () => void;
   pendingLabel: string;
-  className: string;
+  color: "primary" | "secondary";
   showSpinnerWhen: boolean;
   children: React.ReactNode;
 }) {
   const { pending } = useFormStatus();
   const active = pending && showSpinnerWhen;
   return (
-    <button
-      type="submit"
+    <SubmitButton
       formAction={formAction}
       onClick={onClick}
       disabled={pending}
-      className={`flex h-10 w-full items-center justify-center gap-2 rounded-lg text-sm font-medium disabled:cursor-not-allowed disabled:opacity-60 ${className}`}
+      isLoading={active}
+      color={color}
+      className="w-full"
     >
-      {active && <Spinner />}
       {active ? pendingLabel : children}
-    </button>
+    </SubmitButton>
   );
-}
-
-export function Spinner() {
-  return <SpinnerIcon className="size-4 animate-spin" aria-hidden />;
 }

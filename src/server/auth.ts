@@ -9,6 +9,7 @@ import { PrismaAdapter } from "@auth/prisma-adapter";
 import { prisma } from "@/server/db";
 import { verifyCredentials } from "@/server/services/credentials";
 import { logger } from "@/server/logger";
+import { META_GRAPH_VERSION } from "@/server/platforms";
 
 const log = logger("auth");
 
@@ -46,7 +47,7 @@ function Instagram(): OAuth2Config<InstagramProfile> {
     authorization: {
       url: "https://www.instagram.com/oauth/authorize",
       params: {
-        scope: "instagram_business_basic,instagram_business_content_publish",
+          scope: "instagram_business_basic,instagram_business_content_publishing",
       },
     },
     token: {
@@ -86,10 +87,10 @@ function Instagram(): OAuth2Config<InstagramProfile> {
       },
     },
     userinfo: {
-      url: "https://graph.instagram.com/v21.0/me",
+      url: `https://graph.instagram.com/${META_GRAPH_VERSION}/me`,
       async request({ tokens }: { tokens: { access_token?: string | null } }) {
         const res = await fetch(
-          `https://graph.instagram.com/v21.0/me?fields=user_id,username,name,profile_picture_url&access_token=${encodeURIComponent(tokens.access_token ?? "")}`
+          `https://graph.instagram.com/${META_GRAPH_VERSION}/me?fields=user_id,username,name,profile_picture_url&access_token=${encodeURIComponent(tokens.access_token ?? "")}`
         );
         return res.json();
       },
@@ -212,14 +213,14 @@ async function upsertChannelProfile(
 async function syncFacebookPages(userId: string, userAccessToken: string) {
   try {
     const exchangeRes = await fetch(
-      `https://graph.facebook.com/v21.0/oauth/access_token?grant_type=fb_exchange_token&client_id=${process.env.AUTH_FACEBOOK_ID}&client_secret=${process.env.AUTH_FACEBOOK_SECRET}&fb_exchange_token=${encodeURIComponent(userAccessToken)}`
+      `https://graph.facebook.com/${META_GRAPH_VERSION}/oauth/access_token?grant_type=fb_exchange_token&client_id=${process.env.AUTH_FACEBOOK_ID}&client_secret=${process.env.AUTH_FACEBOOK_SECRET}&fb_exchange_token=${encodeURIComponent(userAccessToken)}`
     );
     const longLived = exchangeRes.ok
       ? (await exchangeRes.json()).access_token
       : userAccessToken;
 
     const pagesRes = await fetch(
-      `https://graph.facebook.com/v21.0/me/accounts?fields=id,name,access_token,picture{url}&access_token=${encodeURIComponent(longLived)}`
+      `https://graph.facebook.com/${META_GRAPH_VERSION}/me/accounts?fields=id,name,access_token,picture{url}&access_token=${encodeURIComponent(longLived)}`
     );
     if (!pagesRes.ok) {
       log.error("facebook pages fetch failed", await pagesRes.text());
@@ -274,7 +275,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       authorization: {
         params: {
           scope:
-            "email,public_profile,pages_show_list,pages_read_engagement,pages_manage_posts",
+            "public_profile,pages_show_list,pages_read_engagement,pages_manage_posts",
         },
       },
     }),

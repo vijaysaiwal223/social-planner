@@ -3,7 +3,9 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { AuthError } from "next-auth";
-import { Google } from "@medusajs/icons";
+import { Alert } from "@/frontend/components/base/alert/alert";
+import { GoogleIcon } from "@/frontend/components/base/icons/google-icon";
+import { SubmitButton } from "@/frontend/components/base/buttons/submit-button";
 import { auth, signIn } from "@/server/auth";
 import {
   MAX_PASSWORD_LENGTH,
@@ -93,34 +95,38 @@ export default async function LoginPage({
 }: {
   searchParams: Promise<{ error?: string; email?: string; message?: string }>;
 }) {
-  const session = await auth();
-  if (session?.user) redirect("/");
   const { error, email, message } = await searchParams;
+  const session = await auth();
+  if (session?.user) {
+    if (error === "OAuthAccountNotLinked")
+      redirect("/channels?error=OAuthAccountNotLinked");
+    redirect("/");
+  }
   const status = message ? STATUS_MESSAGES[message] : undefined;
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-background p-6">
-      <div className="w-full max-w-[400px] overflow-hidden rounded-xl border border-stroke bg-white">
-        <div className="flex flex-col items-center gap-3 bg-gradient-to-b from-[#dce3ff] to-white px-6 pb-2 pt-8">
+    <main className="flex min-h-screen items-center justify-center bg-secondary p-6">
+      <div className="w-full max-w-[400px] overflow-hidden rounded-xl border border-secondary bg-primary">
+        <div className="flex flex-col items-center gap-3 bg-gradient-to-b from-bg-secondary to-bg-primary px-6 pb-2 pt-8">
           <img src="/icons/header-compose.svg" alt="" className="size-10" />
-          <h1 className="text-lg font-medium text-ink">Social Planner</h1>
+          <h1 className="text-lg font-medium text-primary">Social Planner</h1>
         </div>
 
         <div className="flex flex-col gap-4 px-6 pb-8 pt-2">
-          <p className="text-center text-sm text-sub">
+          <p className="text-center text-sm text-tertiary">
             Sign in to plan, compose and schedule your social media posts.
           </p>
 
           {error && (
-            <p className="rounded-md border border-[#f8c9c9] bg-[#fdf2f2] px-3 py-2 text-center text-xs text-[#df1c41]">
+            <Alert variant="error" className="text-center text-xs">
               {ERROR_MESSAGES[error] ??
                 "Sign-in failed. Check the provider configuration and try again."}
-            </p>
+            </Alert>
           )}
           {status && (
-            <p className="rounded-md border border-[#c8e9d3] bg-[#f0faf3] px-3 py-2 text-center text-xs text-[#1a7f43]">
+            <Alert variant="success" className="text-center text-xs">
               {status}
-            </p>
+            </Alert>
           )}
 
           <AuthForm
@@ -132,9 +138,9 @@ export default async function LoginPage({
           />
 
           <div className="flex items-center gap-3">
-            <span className="h-px flex-1 bg-stroke" />
-            <span className="text-xs text-soft">or</span>
-            <span className="h-px flex-1 bg-stroke" />
+            <span className="h-px flex-1 bg-border-secondary" />
+            <span className="text-xs text-quaternary">or</span>
+            <span className="h-px flex-1 bg-border-secondary" />
           </div>
 
           <form
@@ -143,16 +149,13 @@ export default async function LoginPage({
               await signIn("google", { redirectTo: "/" });
             }}
           >
-            <button
-              type="submit"
-              className="flex h-10 w-full items-center justify-center gap-3 rounded-lg bg-white text-sm font-medium text-ink shadow-[0_1px_2px_rgba(10,13,20,0.06),0_0_0_1px_#e2e4e9] hover:bg-weak"
-            >
-              <Google className="size-5" aria-hidden />
+            <SubmitButton color="secondary" className="w-full">
+              <GoogleIcon className="size-5" />
               Continue with Google
-            </button>
+            </SubmitButton>
           </form>
 
-          <p className="text-center text-xs text-soft">
+          <p className="text-center text-xs text-quaternary">
             Social channels (LinkedIn, X, Facebook, Instagram) are connected
             from inside the app after you sign in.
           </p>

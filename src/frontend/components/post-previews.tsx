@@ -2,7 +2,8 @@
 
 /* eslint-disable @next/next/no-img-element */
 
-import { Fragment, useState } from "react";
+import { useState } from "react";
+import { cx } from "@/utils/cx";
 
 import { CAPTION_LIMITS, PROVIDER_ICONS, PROVIDER_LABELS } from "@/shared/limits";
 import {
@@ -40,45 +41,30 @@ export default function PostPreviews({
       <div
         role="tablist"
         aria-label="Preview platform"
-        className="flex items-center rounded-xl bg-weak p-1"
+        className="flex rounded-xl bg-secondary p-1"
       >
-        {channels.map((c, i) => {
+        {channels.map((c) => {
           const key = channelKey(c);
-          const selected = key === resolvedKey;
-          const prevSelected =
-            i > 0 && channelKey(channels[i - 1]) === resolvedKey;
           const label =
             (PROVIDER_LABELS[c.provider] ?? c.provider) +
             (c.name ? ` · ${c.name}` : "");
+          const selected = key === resolvedKey;
           return (
-            <Fragment key={key}>
-              {i > 0 && (
-                <span
-                  className={`h-5 w-px ${
-                    selected || prevSelected ? "bg-transparent" : "bg-stroke"
-                  }`}
-                />
+            <button
+              key={key}
+              type="button"
+              role="tab"
+              aria-selected={selected}
+              title={label}
+              aria-label={label}
+              onClick={() => setActiveKey(key)}
+              className={cx(
+                "flex h-9 w-14 items-center justify-center rounded-lg transition",
+                selected ? "bg-primary shadow-xs" : "hover:bg-primary/60",
               )}
-              <button
-                type="button"
-                role="tab"
-                aria-selected={selected}
-                title={label}
-                aria-label={label}
-                onClick={() => setActiveKey(key)}
-                className={`flex h-9 w-14 items-center justify-center rounded-lg ${
-                  selected
-                    ? "border border-stroke bg-white shadow-[0_1px_2px_rgba(10,13,20,0.06)]"
-                    : "hover:bg-white/60"
-                }`}
-              >
-                <img
-                  src={PROVIDER_ICONS[c.provider]}
-                  alt=""
-                  className="size-5"
-                />
-              </button>
-            </Fragment>
+            >
+              <img src={PROVIDER_ICONS[c.provider]} alt="" className="size-5" />
+            </button>
           );
         })}
       </div>
@@ -110,31 +96,31 @@ function PlatformPreview({
     <div className="w-full max-w-[440px]">
       {over && (
         <div className="mb-1.5 flex justify-end">
-          <span className="text-xs font-medium text-[#df1c41]">
+          <span className="text-xs font-medium text-error-primary">
             {caption.length - limit} characters over limit
           </span>
         </div>
       )}
 
       <div
-        className={`rounded-lg border bg-white p-3 shadow-[0_1px_2px_rgba(10,13,20,0.06)] ${
-          over ? "border-[#f8c9c9]" : "border-stroke"
+        className={`rounded-lg border bg-primary p-3 shadow-xs ${
+          over ? "border-error" : "border-secondary"
         }`}
       >
         {/* Author row */}
         <div className="flex items-center gap-2">
           <ChannelAvatar option={channel} size={36} />
           <div className="flex min-w-0 flex-col">
-            <span className="truncate text-sm font-semibold text-ink">
+            <span className="truncate text-sm font-semibold text-primary">
               {displayName}
             </span>
-            <span className="truncate text-xs text-soft">
+            <span className="truncate text-xs text-quaternary">
               {channel.handle ? `${channel.handle} · ` : ""}Just now
             </span>
           </div>
           <span
             title={PROVIDER_LABELS[channel.provider] ?? channel.provider}
-            className="ml-auto flex size-8 shrink-0 items-center justify-center rounded-full border border-stroke bg-white"
+            className="ml-auto flex size-8 shrink-0 items-center justify-center rounded-full border border-secondary bg-primary"
           >
             <img
               src={PROVIDER_ICONS[channel.provider]}
@@ -146,11 +132,11 @@ function PlatformPreview({
 
         {/* Body */}
         {caption && (
-          <p className="mt-2.5 whitespace-pre-wrap break-words text-sm leading-5 text-ink">
+          <p className="mt-2.5 whitespace-pre-wrap break-words text-sm leading-5 text-primary">
             {limit !== undefined && caption.length > limit ? (
               <>
                 {caption.slice(0, limit)}
-                <span className="bg-[#fdf2f2] text-[#df1c41]">
+                <span className="bg-error-primary text-error-primary">
                   {caption.slice(limit)}
                 </span>
               </>
@@ -203,9 +189,9 @@ function ActionRow({ provider }: { provider: string }) {
         ? ["Like", "Comment", "Repost", "Send"]
         : ["Like", "Comment", "Share"];
   return (
-    <div className="mt-3 flex items-center justify-around border-t border-stroke pt-2">
+    <div className="mt-3 flex items-center justify-around border-t border-secondary pt-2">
       {actions.map((a) => (
-        <span key={a} className="text-xs font-medium text-soft">
+        <span key={a} className="text-xs font-medium text-quaternary">
           {a}
         </span>
       ))}

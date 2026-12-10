@@ -23,7 +23,7 @@ export default async function CalendarPage() {
       userId: session.user.id,
       OR: [
         { scheduledAt: { not: null } },
-        { status: { in: ["PUBLISHED", "PARTIAL", "PUBLISHING"] } },
+        { status: { in: ["PUBLISHED", "PARTIAL", "PUBLISHING", "FAILED"] } },
       ],
     },
     orderBy: { scheduledAt: "asc" },
@@ -34,6 +34,9 @@ export default async function CalendarPage() {
       status: true,
       scheduledAt: true,
       createdAt: true,
+      targets: {
+        select: { provider: true, status: true, error: true, publishedAt: true },
+      },
     },
   });
 
@@ -42,10 +45,16 @@ export default async function CalendarPage() {
     label: p.title?.trim() || p.caption.trim() || "Untitled post",
     status: p.status,
     at: (p.scheduledAt ?? p.createdAt).toISOString(),
+    targets: p.targets.map((target) => ({
+      provider: target.provider,
+      status: target.status,
+      error: target.error,
+      publishedAt: target.publishedAt?.toISOString() ?? null,
+    })),
   }));
 
   return (
-    <div className="flex min-h-screen flex-col bg-white">
+    <div className="flex h-dvh flex-col overflow-hidden rounded-2xl bg-black">
       <Navbar
         user={{ name: name ?? null, email: email ?? null, image: image ?? null }}
         creditsUsed={creditsUsed}
@@ -54,8 +63,10 @@ export default async function CalendarPage() {
           await signOut({ redirectTo: "/login" });
         }}
       />
-      <main className="flex-1">
-        <CalendarView posts={calendarPosts} />
+      <main className="flex min-h-0 flex-1 p-2">
+        <section className="min-h-0 min-w-0 flex-1 overflow-y-auto rounded-xl bg-white">
+          <CalendarView posts={calendarPosts} />
+        </section>
       </main>
     </div>
   );

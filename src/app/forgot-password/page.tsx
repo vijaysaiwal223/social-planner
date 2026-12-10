@@ -6,6 +6,7 @@ import { redirect } from "next/navigation";
 import { createPasswordResetToken } from "@/server/services/credentials";
 import { logger } from "@/server/logger";
 import PendingButton from "@/frontend/components/pending-button";
+import { Input } from "@/frontend/components/base/input/input";
 
 const log = logger("password-reset");
 
@@ -41,47 +42,46 @@ export default async function ForgotPasswordPage({
   const { sent, error } = await searchParams;
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-background p-6">
-      <div className="w-full max-w-[400px] overflow-hidden rounded-xl border border-stroke bg-white">
-        <div className="flex flex-col items-center gap-3 bg-gradient-to-b from-[#dce3ff] to-white px-6 pb-2 pt-8">
+    <main className="flex min-h-screen items-center justify-center bg-secondary p-6">
+      <div className="w-full max-w-[400px] overflow-hidden rounded-xl border border-secondary bg-primary">
+        <div className="flex flex-col items-center gap-3 bg-gradient-to-b from-bg-secondary to-bg-primary px-6 pb-2 pt-8">
           <img src="/icons/header-compose.svg" alt="" className="size-10" />
-          <h1 className="text-lg font-medium text-ink">Reset your password</h1>
+          <h1 className="text-lg font-medium text-primary">Reset your password</h1>
         </div>
 
         <div className="flex flex-col gap-4 px-6 pb-8 pt-2">
           {sent ? (
             <>
-              <p className="rounded-md border border-[#c8e9d3] bg-[#f0faf3] px-3 py-2 text-center text-xs text-[#1a7f43]">
+              <p className="rounded-md border border-secondary bg-success-primary px-3 py-2 text-center text-xs text-success-primary">
                 If an account exists for that email, a reset link has been
                 generated. It expires in 1 hour.
               </p>
-              <p className="text-center text-xs text-soft">
+              <p className="text-center text-xs text-quaternary">
                 No email service is configured yet, so the link is printed in
                 the server logs (the terminal running the app, or{" "}
                 <code>logs/app.log</code>).
               </p>
             </>
           ) : (
-            <p className="text-center text-sm text-sub">
+            <p className="text-center text-sm text-tertiary">
               Enter your account email and we&apos;ll generate a reset link.
             </p>
           )}
 
           {error && (
-            <p className="rounded-md border border-[#f8c9c9] bg-[#fdf2f2] px-3 py-2 text-center text-xs text-[#df1c41]">
+            <p className="rounded-md border border-error bg-error-primary px-3 py-2 text-center text-xs text-error-primary">
               We couldn&apos;t reach the server. Wait a moment and try again.
             </p>
           )}
 
           {!sent && (
             <form action={requestReset} className="flex flex-col gap-3">
-              <input
+              <Input
                 type="email"
                 name="email"
-                required
+                isRequired
                 placeholder="Email"
                 autoComplete="email"
-                className="h-10 w-full rounded-lg border border-stroke px-3 text-sm text-ink placeholder:text-soft focus:outline-none focus:ring-2 focus:ring-[#dce3ff]"
               />
               <PendingButton pendingLabel="Generating link…">
                 Send reset link
@@ -91,7 +91,7 @@ export default async function ForgotPasswordPage({
 
           <Link
             href="/login"
-            className="text-center text-xs text-sub underline-offset-2 hover:underline"
+            className="text-center text-xs text-tertiary underline-offset-2 hover:underline"
           >
             Back to sign in
           </Link>

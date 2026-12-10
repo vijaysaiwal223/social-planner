@@ -2,14 +2,20 @@ import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { auth, signOut, CHANNEL_PROVIDERS } from "@/server/auth";
 import { prisma } from "@/server/db";
+import { getDraftForUser } from "@/server/services/posts";
 import { PROVIDER_LABELS } from "@/shared/limits";
 import Composer from "@/frontend/components/composer";
 import ConnectToast from "@/frontend/components/connect-toast";
 import Navbar from "@/frontend/components/navbar";
 
-export default async function Home() {
+export default async function Home({
+  searchParams,
+}: {
+  searchParams: Promise<{ draftId?: string }>;
+}) {
   const session = await auth();
   if (!session?.user) redirect("/login");
+  const { draftId } = await searchParams;
   const { name, email, image } = session.user;
 
   const creditsUsed = await prisma.post.count({
@@ -43,9 +49,12 @@ export default async function Home() {
     handle: p.handle,
     image: p.image,
   }));
+  const initialDraft = draftId
+    ? await getDraftForUser(session.user.id, draftId)
+    : null;
 
   return (
-    <div className="flex min-h-screen flex-col bg-[#fafafa]">
+    <div className="flex min-h-dvh flex-col  bg-black">
       <Navbar
         user={{ name: name ?? null, email: email ?? null, image: image ?? null }}
         creditsUsed={creditsUsed}
@@ -54,8 +63,10 @@ export default async function Home() {
           await signOut({ redirectTo: "/login" });
         }}
       />
-      <main className="flex flex-1 flex-col items-center justify-center p-6">
-        <Composer profiles={profiles} />
+      <main className="flex flex-1 p-2">
+        <section className="flex min-w-0 flex-1 items-center justify-center rounded-xl bg-white px-4 py-8">
+          <Composer profiles={profiles} initialDraft={initialDraft} />
+        </section>
       </main>
       <Suspense fallback={null}>
         <ConnectToast />

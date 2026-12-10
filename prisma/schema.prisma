@@ -61,7 +61,7 @@ model Post {
   userId      String
   title       String?
   caption     String
-  attachments String? // JSON: [{name,type,size}] — metadata only, files are not persisted yet
+  attachments String? // JSON: [{name,type,size,url}] — public Vercel Blob media URLs
   status      PostStatus   @default(DRAFT)
   scheduledAt DateTime?
   createdAt   DateTime     @default(now())

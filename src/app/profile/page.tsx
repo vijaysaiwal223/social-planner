@@ -4,7 +4,12 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
-import { CheckCircleSolid } from "@medusajs/icons";
+import { CheckCircle } from "@untitledui/icons";
+import { Alert } from "@/frontend/components/base/alert/alert";
+import { Button } from "@/frontend/components/base/buttons/button";
+import { SubmitButton } from "@/frontend/components/base/buttons/submit-button";
+import { Input } from "@/frontend/components/base/input/input";
+import { Label } from "@/frontend/components/base/input/label";
 import { auth, signOut } from "@/server/auth";
 import { prisma } from "@/server/db";
 import Navbar from "@/frontend/components/navbar";
@@ -59,7 +64,7 @@ export default async function ProfilePage({
   const displayName = user.name ?? user.email ?? "Account";
 
   return (
-    <div className="flex min-h-screen flex-col bg-[#fafafa]">
+    <div className="flex min-h-dvh flex-col  bg-black">
       <Navbar
         user={{ name: user.name, email: user.email, image: user.image }}
         creditsUsed={creditsUsed}
@@ -68,112 +73,101 @@ export default async function ProfilePage({
           await signOut({ redirectTo: "/login" });
         }}
       />
-      <main className="flex flex-1 justify-center p-6">
+      <main className="m-2 flex flex-1 justify-center rounded-xl bg-white p-6">
         <div className="flex w-full max-w-[720px] flex-col gap-4">
-          <h1 className="text-lg font-medium text-ink">Profile</h1>
+          <h1 className="text-lg font-medium text-primary">Profile</h1>
 
           {saved && (
-            <p className="rounded-md border border-[#b8e5d2] bg-[#effaf6] px-3 py-2 text-xs text-[#176448]">
+            <Alert variant="success" className="text-xs">
               Profile updated.
-            </p>
+            </Alert>
           )}
 
           {/* Identity card */}
-          <section className="overflow-hidden rounded-xl border border-stroke bg-white">
-            <div className="flex items-center gap-4 bg-gradient-to-b from-[#dce3ff] to-white px-5 pb-4 pt-5">
+          <section className="overflow-hidden rounded-xl border border-secondary bg-primary">
+            <div className="flex items-center gap-4 bg-gradient-to-b from-bg-secondary to-bg-primary px-5 pb-4 pt-5">
               {user.image ? (
                 <img
                   src={user.image}
                   alt=""
-                  className="size-14 rounded-xl border border-[#18181b]/10 object-cover"
+                  className="size-14 rounded-xl border border-secondary object-cover"
                 />
               ) : (
-                <span className="flex size-14 items-center justify-center rounded-xl bg-primary text-xl font-medium text-white">
+                <span className="flex size-14 items-center justify-center rounded-xl bg-primary-solid text-xl font-medium text-white">
                   {displayName.charAt(0).toUpperCase()}
                 </span>
               )}
               <div className="flex min-w-0 flex-col">
-                <span className="truncate text-base font-medium text-ink">
+                <span className="truncate text-base font-medium text-primary">
                   {displayName}
                 </span>
-                <span className="truncate text-sm text-sub">{user.email}</span>
+                <span className="truncate text-sm text-tertiary">{user.email}</span>
               </div>
             </div>
 
             <form action={updateName} className="flex flex-col gap-4 px-5 py-4">
               <div className="flex flex-col gap-2">
-                <label htmlFor="name" className="text-sm font-medium text-ink">
+                <Label htmlFor="name" className="text-sm font-medium text-primary">
                   Display name
-                </label>
-                <input
+                </Label>
+                <Input
                   id="name"
                   name="name"
                   type="text"
-                  required
                   maxLength={80}
                   defaultValue={user.name ?? ""}
-                  className="h-[34px] w-full max-w-[360px] rounded-lg border border-stroke bg-white px-3 text-sm text-ink outline-none placeholder:text-soft focus:border-primary"
+                  className="max-w-[360px]"
                 />
-                <p className="text-xs text-soft">
+                <p className="text-xs text-quaternary">
                   Shown in the app. Channel posts always use each channel’s own
                   profile name.
                 </p>
               </div>
               <div>
-                <button
-                  type="submit"
-                  className="h-8 rounded-md bg-cta px-3 text-sm font-medium text-white hover:bg-[#e06f22]"
-                >
-                  Save changes
-                </button>
+                <SubmitButton>Save changes</SubmitButton>
               </div>
             </form>
           </section>
 
           {/* Sign-in methods */}
-          <section className="rounded-xl border border-stroke bg-white">
-            <h2 className="border-b border-stroke px-5 py-3 text-sm font-medium text-ink">
-              Sign-in &amp; security
-            </h2>
-            <div className="flex flex-col divide-y divide-stroke">
+          <section className="rounded-xl border border-secondary bg-primary">
+            <h2 className="border-b border-secondary px-5 py-3 text-sm font-medium text-primary">Sign-in &amp; security</h2>
+            <div className="flex flex-col divide-y divide-border-secondary">
               <div className="flex items-center justify-between gap-3 px-5 py-3.5">
                 <div className="flex flex-col">
-                  <span className="text-sm text-ink">Email</span>
-                  <span className="text-xs text-soft">{user.email}</span>
+                  <span className="text-sm text-primary">Email</span>
+                  <span className="text-xs text-quaternary">{user.email}</span>
                 </div>
-                <span className="text-xs text-soft">
+                <span className="text-xs text-quaternary">
                   Used to sign in — can’t be changed
                 </span>
               </div>
               <div className="flex items-center justify-between gap-3 px-5 py-3.5">
                 <div className="flex flex-col">
-                  <span className="text-sm text-ink">Password</span>
-                  <span className="text-xs text-soft">
+                  <span className="text-sm text-primary">Password</span>
+                  <span className="text-xs text-quaternary">
                     {user.passwordHash
                       ? "A password is set on this account"
                       : "No password set (social sign-in only)"}
                   </span>
                 </div>
-                <Link
-                  href="/forgot-password"
-                  className="h-8 rounded-md bg-white px-3 text-sm font-medium leading-8 text-ink shadow-[0_1px_2px_rgba(10,13,20,0.06),0_0_0_1px_#e2e4e9] hover:bg-weak"
-                >
+                <Button color="secondary" size="sm" href="/forgot-password">
                   {user.passwordHash ? "Change password" : "Set password"}
-                </Link>
+                </Button>
               </div>
               <div className="flex items-center justify-between gap-3 px-5 py-3.5">
                 <div className="flex flex-col">
-                  <span className="text-sm text-ink">Google sign-in</span>
-                  <span className="text-xs text-soft">
+                  <span className="text-sm text-primary">Google sign-in</span>
+                  <span className="text-xs text-quaternary">
                     {googleLinked
                       ? "Connected — you can sign in with Google"
                       : "Not connected"}
                   </span>
                 </div>
                 {googleLinked && (
-                  <CheckCircleSolid
+                  <CheckCircle
                     aria-label="Connected"
-                    className="size-4 text-[#38c793]"
+                    className="size-4 text-fg-success-primary"
                   />
                 )}
               </div>
@@ -182,20 +176,20 @@ export default async function ProfilePage({
 
           {/* Quick stats */}
           <section className="grid grid-cols-2 gap-4">
-            <div className="rounded-xl border border-stroke bg-white px-5 py-4">
-              <p className="text-2xl font-medium text-ink">{channelCount}</p>
-              <p className="text-sm text-sub">
+            <div className="rounded-xl border border-secondary bg-primary px-5 py-4">
+              <p className="text-2xl font-medium text-primary">{channelCount}</p>
+              <p className="text-sm text-tertiary">
                 Connected channel{channelCount === 1 ? "" : "s"} —{" "}
-                <Link href="/channels" className="text-primary hover:opacity-80">
+                <Link href="/channels" className="text-brand-secondary hover:text-brand-secondary">
                   manage
                 </Link>
               </p>
             </div>
-            <div className="rounded-xl border border-stroke bg-white px-5 py-4">
-              <p className="text-2xl font-medium text-ink">{creditsUsed}</p>
-              <p className="text-sm text-sub">
+            <div className="rounded-xl border border-secondary bg-primary px-5 py-4">
+              <p className="text-2xl font-medium text-primary">{creditsUsed}</p>
+              <p className="text-sm text-tertiary">
                 Published post{creditsUsed === 1 ? "" : "s"} —{" "}
-                <Link href="/billing" className="text-primary hover:opacity-80">
+                <Link href="/billing" className="text-brand-secondary hover:text-brand-secondary">
                   see usage
                 </Link>
               </p>

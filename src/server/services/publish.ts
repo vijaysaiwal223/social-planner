@@ -1,10 +1,50 @@
 import type { Account } from "@prisma/client";
 import { prisma } from "@/server/db";
 import { logger } from "@/server/logger";
+import { META_GRAPH_VERSION } from "@/server/platforms";
 
 const log = logger("publish");
 
 export type PublishResult = { ok: boolean; error?: string };
+
+const PLATFORM_TIMEOUT_MS = 10_000;
+
+function platformFetch(input: string, init?: RequestInit) {
+  return fetch(input, { ...init, signal: AbortSignal.timeout(PLATFORM_TIMEOUT_MS) });
+}
+
+/** A timed-out function must not leave a post permanently in PUBLISHING. */
+export async function failInterruptedPublishes() {
+  const staleBefore = new Date(Date.now() - 10 * 60_000);
+  const posts = await prisma.post.findMany({
+    where: { status: "PUBLISHING", updatedAt: { lt: staleBefore } },
+    select: { id: true, targets: { select: { status: true } } },
+    take: 25,
+  });
+  let failed = 0;
+  for (const { id, targets } of posts) {
+    const marked = await prisma.$transaction(async (tx) => {
+      const result = await tx.post.updateMany({
+        where: { id, status: "PUBLISHING", updatedAt: { lt: staleBefore } },
+        data: {
+          status: targets.some((t) => t.status === "PUBLISHED") ? "PARTIAL" : "FAILED",
+        },
+      });
+      if (result.count === 0) return false;
+      await tx.postTarget.updateMany({
+        where: { postId: id, status: "PENDING" },
+        data: {
+          status: "FAILED",
+          error: "Publishing was interrupted. Check the platform before retrying.",
+        },
+      });
+      return true;
+    });
+    if (marked) failed++;
+  }
+  if (failed) log.warn(`marked ${failed} interrupted post(s) as failed`);
+  return failed;
+}
 
 /** Refresh an expired X (Twitter) OAuth2 token using its refresh token. */
 async function refreshTwitterToken(account: Account): Promise<Account | null> {
@@ -13,7 +53,7 @@ async function refreshTwitterToken(account: Account): Promise<Account | null> {
     const basic = Buffer.from(
       `${process.env.AUTH_TWITTER_ID}:${process.env.AUTH_TWITTER_SECRET}`
     ).toString("base64");
-    const res = await fetch("https://api.x.com/2/oauth2/token", {
+    const res = await platformFetch("https://api.x.com/2/oauth2/token", {
       method: "POST",
       headers: {
         "Content-Type": "application/x-www-form-urlencoded",
@@ -60,7 +100,7 @@ async function publishToTwitter(
       };
     acc = refreshed;
   }
-  const res = await fetch("https://api.x.com/2/tweets", {
+  const res = await platformFetch("https://api.x.com/2/tweets", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -85,23 +125,25 @@ async function publishToLinkedIn(
   account: Account,
   text: string
 ): Promise<PublishResult> {
-  const res = await fetch("https://api.linkedin.com/v2/ugcPosts", {
+  const res = await platformFetch("https://api.linkedin.com/rest/posts", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
       "X-Restli-Protocol-Version": "2.0.0",
+      "Linkedin-Version": "202608",
       Authorization: `Bearer ${account.access_token}`,
     },
     body: JSON.stringify({
       author: `urn:li:person:${account.providerAccountId}`,
-      lifecycleState: "PUBLISHED",
-      specificContent: {
-        "com.linkedin.ugc.ShareContent": {
-          shareCommentary: { text },
-          shareMediaCategory: "NONE",
-        },
+      commentary: text,
+      visibility: "PUBLIC",
+      distribution: {
+        feedDistribution: "MAIN_FEED",
+        targetEntities: [],
+        thirdPartyDistributionChannels: [],
       },
-      visibility: { "com.linkedin.ugc.MemberNetworkVisibility": "PUBLIC" },
+      lifecycleState: "PUBLISHED",
+      isReshareDisabledByAuthor: false,
     }),
   });
   if (res.ok) return { ok: true };
@@ -128,8 +170,8 @@ async function publishToFacebookPage(
   pageAccessToken: string,
   text: string
 ): Promise<PublishResult> {
-  const res = await fetch(
-    `https://graph.facebook.com/v21.0/${pageId}/feed?access_token=${encodeURIComponent(pageAccessToken)}`,
+  const res = await platformFetch(
+    `https://graph.facebook.com/${META_GRAPH_VERSION}/${pageId}/feed?access_token=${encodeURIComponent(pageAccessToken)}`,
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -158,7 +200,7 @@ type StoredAttachment = {
   url?: string;
 };
 
-const IG_GRAPH = "https://graph.instagram.com/v21.0";
+const IG_GRAPH = `https://graph.instagram.com/${META_GRAPH_VERSION}`;
 
 /** Pull the human-readable message out of a Graph API error response. */
 async function igError(res: Response): Promise<string> {
@@ -176,7 +218,7 @@ async function igError(res: Response): Promise<string> {
 async function refreshInstagramToken(account: Account): Promise<Account | null> {
   if (!account.access_token) return null;
   try {
-    const res = await fetch(
+    const res = await platformFetch(
       `https://graph.instagram.com/refresh_access_token?grant_type=ig_refresh_token&access_token=${encodeURIComponent(account.access_token)}`
     );
     if (!res.ok) return null;
@@ -222,7 +264,7 @@ async function publishToInstagram(
     return {
       ok: false,
       error:
-        "Instagram requires an image or video — attach one to this post.",
+        "Instagram requires a JPEG image — attach one to this post.",
     };
   const isVideo = media.type?.startsWith("video/") ?? false;
   const igUserId = acc.providerAccountId;
@@ -236,7 +278,7 @@ async function publishToInstagram(
   } else {
     params.set("image_url", media.url);
   }
-  const containerRes = await fetch(`${IG_GRAPH}/${igUserId}/media`, {
+  const containerRes = await platformFetch(`${IG_GRAPH}/${igUserId}/media`, {
     method: "POST",
     body: params,
   });
@@ -254,9 +296,9 @@ async function publishToInstagram(
 
   // 2. Wait for processing (images are near-instant, videos take a while).
   let status = "IN_PROGRESS";
-  const deadline = Date.now() + 60_000;
+  const deadline = Date.now() + 20_000;
   while (Date.now() < deadline) {
-    const res = await fetch(
+    const res = await platformFetch(
       `${IG_GRAPH}/${creationId}?fields=status_code&access_token=${encodeURIComponent(token)}`
     );
     if (!res.ok) break; // container status unavailable — try publishing anyway
@@ -272,7 +314,7 @@ async function publishToInstagram(
     };
 
   // 3. Publish the container.
-  const publishRes = await fetch(`${IG_GRAPH}/${igUserId}/media_publish`, {
+  const publishRes = await platformFetch(`${IG_GRAPH}/${igUserId}/media_publish`, {
     method: "POST",
     body: new URLSearchParams({ creation_id: creationId, access_token: token }),
   });
@@ -344,18 +386,28 @@ async function publishToTargetProvider(
   }
 }
 
-/** Publish all pending targets of a post and roll up the post status. */
-export async function publishPost(postId: string) {
+/** Claim a post before making any external API calls. Only one worker may win. */
+export async function publishPost(postId: string, allowDraft = false, allowRetry = false) {
+  const claimed = await prisma.post.updateMany({
+    where: {
+      id: postId,
+      OR: [
+        { status: "SCHEDULED", scheduledAt: { lte: new Date() } },
+        ...(allowDraft ? [{ status: "DRAFT" as const }] : []),
+        ...(allowRetry
+          ? [{ status: { in: ["FAILED" as const, "PARTIAL" as const] } }]
+          : []),
+      ],
+    },
+    data: { status: "PUBLISHING" },
+  });
+  if (claimed.count === 0) return null;
+
   const post = await prisma.post.findUnique({
     where: { id: postId },
     include: { targets: true },
   });
   if (!post) return null;
-
-  await prisma.post.update({
-    where: { id: post.id },
-    data: { status: "PUBLISHING" },
-  });
 
   let attachments: StoredAttachment[] = [];
   try {

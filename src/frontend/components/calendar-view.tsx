@@ -1,13 +1,25 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight } from "@medusajs/icons";
+import { useEffect, useRef, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { ChevronLeft, ChevronRight } from "@untitledui/icons";
+import { cancelScheduledPost, retryFailedPost } from "@/app/actions";
+import { Alert } from "@/frontend/components/base/alert/alert";
+import ConfirmDialog from "@/frontend/components/confirm-dialog";
+import { PROVIDER_LABELS } from "@/shared/limits";
+import { cx } from "@/utils/cx";
 
 type CalendarPost = {
   id: string;
   label: string;
   status: string;
   at: string; // ISO
+  targets: {
+    provider: string;
+    status: string;
+    error: string | null;
+    publishedAt: string | null;
+  }[];
 };
 
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -26,13 +38,28 @@ const MONTHS = [
   "December",
 ];
 
+// Post status colors (neutral/blue/orange/green/red).
 const STATUS_DOT: Record<string, string> = {
   DRAFT: "#a1a1aa",
-  SCHEDULED: "#3b82f6",
-  PUBLISHING: "#f59e0b",
-  PUBLISHED: "#22c55e",
-  PARTIAL: "#f59e0b",
+  SCHEDULED: "#60a5fa",
+  PUBLISHING: "#f97316",
+  PUBLISHED: "#10b981",
+  PARTIAL: "#f97316",
   FAILED: "#f43f5e",
+};
+const STATUS_LABEL: Record<string, string> = {
+  SCHEDULED: "Scheduled",
+  PUBLISHING: "Publishing",
+  PUBLISHED: "Published",
+  PARTIAL: "Partially published",
+  FAILED: "Failed",
+};
+const STATUS_BADGE: Record<string, string> = {
+  SCHEDULED: "bg-blue-50 text-blue-700",
+  PUBLISHING: "bg-orange-50 text-orange-700",
+  PUBLISHED: "bg-green-50 text-green-700",
+  PARTIAL: "bg-orange-50 text-orange-700",
+  FAILED: "bg-red-50 text-red-700",
 };
 
 const sameDay = (a: Date, b: Date) =>
@@ -55,9 +82,44 @@ function formatTime(d: Date) {
 }
 
 export default function CalendarView({ posts }: { posts: CalendarPost[] }) {
+  const router = useRouter();
   const [view, setView] = useState<"week" | "month">("month");
   const [cursor, setCursor] = useState(() => new Date());
   const [now, setNow] = useState(() => new Date());
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [retryId, setRetryId] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+
+  const cancelAndEdit = (postId: string) => {
+    setBusyId(postId);
+    setError(null);
+    startTransition(async () => {
+      const result = await cancelScheduledPost(postId);
+      if (result.ok) router.push(`/?draftId=${encodeURIComponent(postId)}`);
+      else {
+        setError(result.error);
+        setBusyId(null);
+      }
+    });
+  };
+
+  const retry = (postId: string) => {
+    setBusyId(postId);
+    setError(null);
+    startTransition(async () => {
+      try {
+        const result = await retryFailedPost(postId);
+        if (result.ok) router.refresh();
+        else setError(result.error);
+      } catch {
+        setError("The server could not confirm the retry. Check each channel before trying again.");
+      } finally {
+        setRetryId(null);
+        setBusyId(null);
+      }
+    });
+  };
 
   // Keep the current-time indicator moving.
   useEffect(() => {
@@ -65,7 +127,40 @@ export default function CalendarView({ posts }: { posts: CalendarPost[] }) {
     return () => clearInterval(t);
   }, []);
 
+  // The publisher runs outside this browser. Refresh server data while a post
+  // can still change status, and whenever the user returns to the tab.
+  const hasUnfinishedPosts = posts.some((p) =>
+    ["SCHEDULED", "PUBLISHING"].includes(p.status)
+  );
+  useEffect(() => {
+    const refreshIfVisible = () => {
+      if (document.visibilityState === "visible") router.refresh();
+    };
+    const interval = hasUnfinishedPosts
+      ? window.setInterval(refreshIfVisible, 30_000)
+      : null;
+    document.addEventListener("visibilitychange", refreshIfVisible);
+    return () => {
+      if (interval !== null) window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", refreshIfVisible);
+    };
+  }, [hasUnfinishedPosts, router]);
+
   const parsed = posts.map((p) => ({ ...p, date: new Date(p.at) }));
+  const weekStart = startOfWeek(cursor);
+  const nextWeekStart = new Date(
+    weekStart.getFullYear(),
+    weekStart.getMonth(),
+    weekStart.getDate() + 7
+  );
+  const visiblePosts = parsed
+    .filter((p) =>
+      view === "month"
+        ? p.date.getFullYear() === cursor.getFullYear() &&
+          p.date.getMonth() === cursor.getMonth()
+        : p.date >= weekStart && p.date < nextWeekStart
+    )
+    .sort((a, b) => b.date.getTime() - a.date.getTime());
 
   const shift = (dir: -1 | 1) => {
     setCursor((c) =>
@@ -79,6 +174,15 @@ export default function CalendarView({ posts }: { posts: CalendarPost[] }) {
 
   return (
     <div className="mx-auto flex w-full max-w-[1200px] flex-col gap-10 px-6 pb-16 pt-4 xl:px-0">
+      <ConfirmDialog
+        open={retryId !== null}
+        onOpenChange={(open) => { if (!open) setRetryId(null); }}
+        title="Retry failed channels?"
+        description="Check the channel first. A timed-out request may have published even when this app recorded a failure. Only channels marked failed will be retried."
+        confirmLabel="Retry failed"
+        isPending={pending}
+        onConfirm={() => { if (retryId) retry(retryId); }}
+      />
       {/* Header */}
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-3">
@@ -86,26 +190,39 @@ export default function CalendarView({ posts }: { posts: CalendarPost[] }) {
             type="button"
             aria-label="Previous"
             onClick={() => shift(-1)}
-            className="flex size-8 items-center justify-center rounded-full border border-[#e4e4e7] bg-[#f4f4f5] hover:bg-[#e9e9eb]"
+            className="flex size-8 items-center justify-center rounded-full border border-secondary bg-secondary transition hover:bg-secondary_hover"
           >
-            <ChevronLeft className="size-5 text-[#52525b]" />
+            <ChevronLeft className="size-5 text-tertiary" />
           </button>
-          <h1 className="text-xl font-semibold leading-8 text-[#18181b]">
-            {title}
-          </h1>
+          <h1 className="text-xl font-semibold leading-8 text-primary">{title}</h1>
           <button
             type="button"
             aria-label="Next"
             onClick={() => shift(1)}
-            className="flex size-8 items-center justify-center rounded-full border border-[#e4e4e7] bg-[#f4f4f5] hover:bg-[#e9e9eb]"
+            className="flex size-8 items-center justify-center rounded-full border border-secondary bg-secondary transition hover:bg-secondary_hover"
           >
-            <ChevronRight className="size-5 text-[#52525b]" />
+            <ChevronRight className="size-5 text-tertiary" />
           </button>
         </div>
 
-        <div className="flex items-center gap-px rounded-full bg-[#f1f1f1] p-0.5">
-          <ViewTab label="Week" active={view === "week"} onClick={() => setView("week")} />
-          <ViewTab label="Month" active={view === "month"} onClick={() => setView("month")} />
+        <div role="tablist" className="flex rounded-full bg-secondary p-0.5">
+          {(["week", "month"] as const).map((v) => (
+            <button
+              key={v}
+              type="button"
+              role="tab"
+              aria-selected={view === v}
+              onClick={() => setView(v)}
+              className={cx(
+                "rounded-full px-3 py-1 text-sm font-medium capitalize transition",
+                view === v
+                  ? "bg-primary text-primary shadow-xs"
+                  : "text-tertiary hover:text-primary",
+              )}
+            >
+              {v}
+            </button>
+          ))}
         </div>
       </div>
 
@@ -114,55 +231,115 @@ export default function CalendarView({ posts }: { posts: CalendarPost[] }) {
       ) : (
         <WeekGrid cursor={cursor} now={now} posts={parsed} />
       )}
-    </div>
-  );
-}
 
-function ViewTab({
-  label,
-  active,
-  onClick,
-}: {
-  label: string;
-  active: boolean;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={`flex h-7 items-center rounded-full px-3 text-sm font-medium ${
-        active ? "bg-white text-[#18181b]" : "text-[#71717a] hover:text-[#18181b]"
-      }`}
-    >
-      {label}
-    </button>
+      <section className="flex flex-col gap-3">
+        <div>
+          <h2 className="text-lg font-semibold text-primary">Post status</h2>
+          <p className="text-sm text-tertiary">
+            Published posts stay on their scheduled date. Status updates while this page is open.
+          </p>
+        </div>
+        {error && <Alert variant="error">{error}</Alert>}
+        {visiblePosts.length === 0 ? (
+          <p className="text-sm text-tertiary">No posts in this {view}.</p>
+        ) : (
+          <ul className="divide-y divide-border-secondary overflow-hidden rounded-lg border border-secondary bg-primary">
+            {visiblePosts.map((post) => (
+              <li key={post.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-medium text-primary">{post.label}</p>
+                  <p className="text-xs text-tertiary">
+                    {post.date.toLocaleString()} · {post.targets
+                      .map((t) => `${PROVIDER_LABELS[t.provider] ?? t.provider}: ${t.status.toLowerCase()}`)
+                      .join(" · ")}
+                  </p>
+                  {post.status === "PUBLISHED" &&
+                    post.targets.some((t) => t.publishedAt) && (
+                      <p className="text-xs text-tertiary">
+                        Published {new Date(
+                          Math.max(...post.targets
+                            .filter((t) => t.publishedAt)
+                            .map((t) => new Date(t.publishedAt!).getTime()))
+                        ).toLocaleString()}
+                      </p>
+                    )}
+                  {post.targets.filter((t) => t.error).map((t) => (
+                    <p key={`${t.provider}:${t.error}`} className="text-xs text-error-primary">
+                      {PROVIDER_LABELS[t.provider] ?? t.provider}: {t.error}
+                    </p>
+                  ))}
+                </div>
+                <StatusBadge status={post.status} />
+                {post.status === "SCHEDULED" && (
+                  <button
+                    type="button"
+                    onClick={() => cancelAndEdit(post.id)}
+                    disabled={pending}
+                    className="rounded-lg border border-secondary px-3 py-1.5 text-sm font-medium text-primary hover:bg-secondary disabled:opacity-50"
+                  >
+                    {busyId === post.id && pending ? "Opening…" : "Cancel and edit"}
+                  </button>
+                )}
+                {["FAILED", "PARTIAL"].includes(post.status) &&
+                  post.targets.some((t) => t.status === "FAILED") && (
+                  <button
+                    type="button"
+                    onClick={() => setRetryId(post.id)}
+                    disabled={pending}
+                    className="rounded-lg border border-secondary px-3 py-1.5 text-sm font-medium text-primary hover:bg-secondary disabled:opacity-50"
+                  >
+                    {busyId === post.id && pending ? "Retrying…" : "Retry failed channels"}
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </div>
   );
 }
 
 function DateBadge({ day, isToday }: { day: number; isToday: boolean }) {
   if (isToday) {
     return (
-      <span className="flex size-5 items-center justify-center rounded-[4px] bg-[#3b82f6] text-sm leading-5 text-white">
+      <span className="flex size-5 items-center justify-center rounded-[4px] bg-brand-solid text-sm leading-5 text-white">
         {day}
       </span>
     );
   }
-  return <span className="text-sm leading-5 text-[#71717a]">{day}</span>;
+  return <span className="text-sm leading-5 text-tertiary">{day}</span>;
 }
 
 function PostChip({ post }: { post: CalendarPost & { date: Date } }) {
   return (
     <div
-      className="flex min-w-0 items-center gap-1 rounded-[4px] bg-white px-1.5 py-0.5 shadow-[0_1px_2px_rgba(24,24,27,0.06)]"
-      title={`${formatTime(post.date)} · ${post.label}`}
+      className="flex min-w-0 items-center gap-1 rounded-[4px] bg-primary px-1.5 py-0.5 shadow-xs"
+      title={`${formatTime(post.date)} · ${post.label} · ${STATUS_LABEL[post.status] ?? post.status}`}
     >
       <span
         className="size-1.5 shrink-0 rounded-full"
         style={{ background: STATUS_DOT[post.status] ?? "#a1a1aa" }}
       />
-      <span className="truncate text-xs text-[#18181b]">{post.label}</span>
+      <span className="min-w-0 flex-1 truncate text-xs text-primary">{post.label}</span>
+      <StatusBadge status={post.status} compact />
     </div>
+  );
+}
+
+function StatusBadge({ status, compact = false }: { status: string; compact?: boolean }) {
+  return (
+    <span
+      className={cx(
+        "shrink-0 rounded-full font-medium",
+        compact ? "px-1 py-0.5 text-[9px]" : "px-2 py-1 text-xs",
+        STATUS_BADGE[status] ?? "bg-gray-100 text-gray-700"
+      )}
+    >
+      {compact && status === "PARTIAL"
+        ? "Partial"
+        : STATUS_LABEL[status] ?? status.toLowerCase()}
+    </span>
   );
 }
 
@@ -195,7 +372,7 @@ function MonthGrid({
           return (
             <div key={`empty-${i}`} className="h-[120px] p-2">
               <div className="flex h-5 items-center justify-end">
-                <span className="text-sm leading-5 text-[#71717a]">
+                <span className="text-sm leading-5 text-tertiary">
                   {WEEKDAYS[slot.weekday]}
                 </span>
               </div>
@@ -209,12 +386,12 @@ function MonthGrid({
         return (
           <div
             key={slot.day}
-            className="flex h-[120px] flex-col gap-2 overflow-hidden rounded-lg bg-[#f4f4f5] p-2"
+            className="flex h-[120px] flex-col gap-2 overflow-hidden rounded-lg bg-secondary p-2"
           >
             <div className="flex h-5 shrink-0 items-center justify-between gap-2">
               <DateBadge day={slot.day} isToday={sameDay(date, now)} />
               {inFirstRow && (
-                <span className="text-sm leading-5 text-[#71717a]">
+                <span className="text-sm leading-5 text-tertiary">
                   {WEEKDAYS[slot.weekday]}
                 </span>
               )}
@@ -225,7 +402,7 @@ function MonthGrid({
                   <PostChip key={p.id} post={p} />
                 ))}
                 {overflow > 0 && (
-                  <span className="px-1.5 text-xs text-[#71717a]">
+                  <span className="px-1.5 text-xs text-tertiary">
                     +{overflow} more
                   </span>
                 )}
@@ -270,10 +447,10 @@ function WeekGrid({
       {/* Day header row */}
       <div className="grid grid-cols-7 gap-1">
         {days.map((d, i) => (
-          <div key={i} className="flex h-20 flex-col rounded-lg bg-[#f4f4f5] p-2">
+          <div key={i} className="flex h-20 flex-col rounded-lg bg-secondary p-2">
             <div className="flex h-5 items-center justify-between gap-2">
               <DateBadge day={d.getDate()} isToday={sameDay(d, now)} />
-              <span className="text-sm leading-5 text-[#71717a]">
+              <span className="text-sm leading-5 text-tertiary">
                 {WEEKDAYS[i]}
               </span>
             </div>
@@ -296,10 +473,10 @@ function WeekGrid({
             return (
               <div
                 key={i}
-                className="relative flex h-20 flex-col gap-1 overflow-hidden rounded-lg bg-[#f4f4f5] p-2"
+                className="relative flex h-20 flex-col gap-1 overflow-hidden rounded-lg bg-secondary p-2"
               >
                 {i === 0 && (
-                  <span className="h-5 shrink-0 text-sm leading-5 text-[#71717a]">
+                  <span className="h-5 shrink-0 text-sm leading-5 text-tertiary">
                     {hourLabel(hour)}
                   </span>
                 )}

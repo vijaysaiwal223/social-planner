@@ -1,17 +1,16 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/server/db";
-import { publishPost } from "@/server/services/publish";
+import { failInterruptedPublishes, publishPost } from "@/server/services/publish";
 import { logger } from "@/server/logger";
 
 const log = logger("cron");
 
-// Instagram video publishing polls for up to 60s per post; don't let the
-// platform's default (shorter) function timeout cut the run short.
+// Instagram media processing can take time; give the worker the Hobby maximum.
 export const maxDuration = 60;
 
 /**
  * Publishes every scheduled post whose time has come.
- * Call on a schedule (e.g. Vercel Cron every minute):
+ * Call on the GitHub Actions five-minute schedule:
  *   GET /api/cron/publish  with  Authorization: Bearer $CRON_SECRET
  */
 export async function GET(request: Request) {
@@ -21,18 +20,27 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
+  const interrupted = await failInterruptedPublishes();
   const due = await prisma.post.findMany({
     where: { status: "SCHEDULED", scheduledAt: { lte: new Date() } },
     select: { id: true },
+    orderBy: { scheduledAt: "asc" },
     take: 25, // stay within serverless time limits; next run picks up the rest
   });
 
   const outcomes = [];
+  const deadline = Date.now() + 45_000;
   for (const { id } of due) {
-    const outcome = await publishPost(id);
-    outcomes.push({ postId: id, status: outcome?.status });
+    if (Date.now() >= deadline) break;
+    try {
+      const outcome = await publishPost(id);
+      if (outcome) outcomes.push({ postId: id, status: outcome.status });
+    } catch (error) {
+      log.error(`cron could not publish post=${id}`, error);
+      outcomes.push({ postId: id, status: "ERROR" });
+    }
   }
 
   log.info(`cron run: processed ${outcomes.length} due post(s)`, outcomes);
-  return NextResponse.json({ processed: outcomes.length, outcomes });
+  return NextResponse.json({ processed: outcomes.length, interrupted, outcomes });
 }

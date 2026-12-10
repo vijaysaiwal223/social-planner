@@ -14,9 +14,10 @@
 /coverage
 
 # next.js
-/.next/
-/.next-preview/
-/.next-preview-2/
+# Catch-all: Tailwind v4 auto-detects sources and skips gitignored paths, so any
+# build dir left untracked would get scanned and its generated CSS re-ingested
+# as class candidates. Keep every dist dir ignored.
+/.next*
 /out/
 
 # production

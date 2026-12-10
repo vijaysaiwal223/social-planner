@@ -1,3 +1,4 @@
+import { Badge } from "@/frontend/components/base/badges/badges";
 import { prisma } from "@/server/db";
 
 export const dynamic = "force-dynamic";
@@ -13,14 +14,15 @@ export default async function HealthPage() {
   const ok = dbOk;
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-[#fafafa]">
-      <div className="rounded-lg border bg-white p-6 text-center shadow-sm">
-        <p className={`text-lg font-semibold ${ok ? "text-green-600" : "text-red-600"}`}>
+    <div className="flex min-h-screen items-center justify-center bg-secondary">
+      <div className="flex max-w-sm flex-col items-center gap-3 rounded-xl border border-secondary bg-primary p-6 text-center">
+        <h1 className="text-lg font-medium text-primary">
           {ok ? "All systems operational" : "Service degraded"}
-        </p>
-        <p className="mt-1 text-sm text-gray-500">
+        </h1>
+        <Badge color={dbOk ? "success" : "error"} type="pill-color">
           Database: {dbOk ? "ok" : "unreachable"}
-        </p>
+        </Badge>
+        <p className="text-sm text-tertiary">{new Date().toLocaleString()}</p>
       </div>
     </div>
   );
