@@ -51,11 +51,13 @@ export default function Navbar({
         <span className="font-['Gelica',Georgia,serif] text-[20px] leading-7 tracking-[-0.4px] text-white">Social Planner</span>
       </Link>
 
-      <nav aria-label="Main navigation" className="absolute bottom-[-8px] left-1/2 flex -translate-x-1/2 items-end">
+      <nav aria-label="Main navigation" className="absolute bottom-[-8px] left-1/2 flex max-w-[calc(100vw-16px)] -translate-x-1/2 items-end">
         <img src="/figma/dashboard/nav-corner-left.svg" alt="" width={14} height={14} className="rotate-180" />
-        <div className="flex items-center gap-2 rounded-t-xl bg-white p-2">
+        <div className="flex min-w-0 items-center gap-2 overflow-x-auto rounded-t-xl bg-white p-2">
           <NavTab href="/" active={pathname === "/"} icon="/figma/dashboard/composer.svg" label="Composer" />
           <NavTab href="/calendar" active={pathname.startsWith("/calendar")} icon="/figma/dashboard/calendar.svg" label="Calendar" />
+          <NavTab href="/content" active={pathname.startsWith("/content")} icon="/figma/dashboard/content-panel.svg" label="Content Panel" />
+          <NavTab href="/analytics" active={pathname.startsWith("/analytics")} icon="/figma/dashboard/analytics.svg" label="Analytics" />
         </div>
         <img src="/figma/dashboard/nav-corner-right.svg" alt="" width={14} height={14} className="-scale-y-100" />
       </nav>

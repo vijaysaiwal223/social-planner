@@ -25,6 +25,8 @@ export async function savePost(input: SavePostInput): Promise<SavePostResult> {
   if (result.ok) {
     revalidatePath("/");
     revalidatePath("/calendar");
+    revalidatePath("/content");
+    revalidatePath("/analytics");
   }
   return result;
 }
@@ -40,6 +42,8 @@ export async function deleteDraft(draftId: string) {
   if (!session?.user) return { ok: false as const };
   const result = await deleteDraftForUser(session.user.id, draftId);
   revalidatePath("/");
+  revalidatePath("/content");
+  revalidatePath("/analytics");
   return result;
 }
 
@@ -51,6 +55,8 @@ export async function cancelScheduledPost(postId: string) {
   if (result.ok) {
     revalidatePath("/calendar");
     revalidatePath("/");
+    revalidatePath("/content");
+    revalidatePath("/analytics");
   }
   return result;
 }
@@ -63,6 +69,8 @@ export async function retryFailedPost(postId: string) {
   if (result.ok) {
     revalidatePath("/calendar");
     revalidatePath("/billing");
+    revalidatePath("/content");
+    revalidatePath("/analytics");
   }
   return result;
 }
