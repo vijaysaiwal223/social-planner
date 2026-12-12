@@ -1,6 +1,7 @@
 import { prisma } from "@/server/db";
 import { logger } from "@/server/logger";
 import { publishPost } from "@/server/services/publish";
+import { isStoredAttachmentUrl } from "@/server/attachment-storage";
 import {
   ACCEPTED_ATTACHMENT_TYPES,
   captionLimitFor,
@@ -25,7 +26,7 @@ export type SavePostInput = {
   draftId?: string | null;
   title: string;
   caption: string;
-  // url points at the uploaded copy in Blob storage (absent on old drafts).
+  // url points at the uploaded public copy (absent on old drafts).
   attachments: { name: string; type: string; size: number; url?: string }[];
   targets: TargetKey[];
   mode: "draft" | "schedule" | "publish";
@@ -107,16 +108,7 @@ export async function savePostForUser(
       attachment.size > MAX_ATTACHMENT_BYTES
     )
       return reject("An attachment is too large or invalid.");
-    let url: URL;
-    try {
-      url = new URL(attachment.url ?? "");
-    } catch {
-      return reject("Upload the attachment before saving this post.");
-    }
-    if (
-      url.protocol !== "https:" ||
-      !url.hostname.endsWith(".public.blob.vercel-storage.com")
-    )
+    if (!isStoredAttachmentUrl(attachment.url ?? "", userId))
       return reject("Upload the attachment before saving this post.");
   }
 

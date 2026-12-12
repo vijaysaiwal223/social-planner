@@ -3,7 +3,6 @@
 /* eslint-disable @next/next/no-img-element */
 
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
-import { upload } from "@vercel/blob/client";
 import {
   ChevronDown,
   Paperclip,
@@ -142,33 +141,33 @@ export default function Composer({
     setPublishMenuOpen(false);
     setScheduleOpen(false);
     startTransition(async () => {
-      // Upload attachments to Blob storage first — publishing needs each
+      // Upload attachments to public storage first — publishing needs each
       // file at a public URL (also used directly by Meta's publishing APIs).
       let attachments: { name: string; type: string; size: number; url: string }[];
       try {
         const uploaded = await Promise.all(
           files.map(async (f) => {
-            const blob = await upload(f.name, f, {
-              access: "public",
-              handleUploadUrl: "/api/blob/upload",
+            const prepared = await fetch("/api/storage/upload", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ type: f.type, size: f.size }),
             });
-            return { name: f.name, type: f.type, size: f.size, url: blob.url };
+            const details = await prepared.json();
+            if (!prepared.ok)
+              throw new Error(details.error ?? "Could not prepare image upload.");
+            const uploaded = await fetch(details.uploadUrl, {
+              method: "PUT",
+              headers: { "Content-Type": f.type },
+              body: f,
+            });
+            if (!uploaded.ok)
+              throw new Error(`Storage rejected the image (${uploaded.status}).`);
+            return { name: f.name, type: f.type, size: f.size, url: details.publicUrl as string };
           })
         );
         attachments = [...savedAttachments, ...uploaded];
       } catch (err) {
-        let reason = err instanceof Error ? err.message : "unknown error";
-        if (reason.includes("retrieve the client token")) {
-          try {
-            const status = await fetch("/api/blob/upload");
-            if (!status.ok) {
-              const detail = await status.json();
-              if (typeof detail.error === "string") reason = detail.error;
-            }
-          } catch {
-            // Keep the original upload error if the status check is unavailable.
-          }
-        }
+        const reason = err instanceof Error ? err.message : "unknown error";
         setFeedback({
           kind: "error",
           text: `Attachment upload failed: ${reason}`,
